@@ -100,7 +100,7 @@ type ReplaceSpec struct {
 type StartupSpec struct {
 	// taintKey is the taint new nodes register with. It is removed once the
 	// node has passed validation.
-	// +kubebuilder:default="mekanik.sh/unvalidated"
+	// +kubebuilder:default="mekanik-sh.github.io/unvalidated"
 	// +optional
 	TaintKey string `json:"taintKey,omitempty"`
 

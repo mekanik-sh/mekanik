@@ -19,7 +19,7 @@ spec:
       apiVersions: ["v1"]
       operations: ["UPDATE"]
       resources: ["nodes", "nodes/status"]
-    - apiGroups: ["mekanik.sh"]
+    - apiGroups: ["mekanik-sh.github.io"]
       apiVersions: ["*"]
       operations: ["UPDATE"]
       resources: ["noderemediations/status"]

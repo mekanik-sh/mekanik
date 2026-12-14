@@ -1,4 +1,4 @@
-apiVersion: mekanik.sh/v1alpha1
+apiVersion: mekanik-sh.github.io/v1alpha1
 kind: RemediationPolicy
 metadata:
   name: gpu-nodes
@@ -36,7 +36,7 @@ spec:
     strategy: None
   # New nodes must register with this taint; it is removed after two healthy check cycles.
   startup:
-    taintKey: mekanik.sh/unvalidated
+    taintKey: mekanik-sh.github.io/unvalidated
     requiredHealthyCycles: 2
   # true: change nothing, and list what would be done in status.dryRunPlan.
   # Start with true, check the plan, then switch to false.

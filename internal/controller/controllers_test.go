@@ -596,7 +596,7 @@ var _ = Describe("GPU health controllers", func() {
 	It("marks killed pods as disrupted by the platform", func() {
 		name := newNode("a")
 		pod := newPod("train", name, true)
-		pod.Finalizers = []string{"test.mekanik.sh/hold"}
+		pod.Finalizers = []string{"test.mekanik-sh.github.io/hold"}
 		Expect(k8sClient.Update(ctx, pod)).To(Succeed())
 		killed, err := remediation.KillAcceleratorPods(ctx, k8sClient, k8sClient, name)
 		Expect(err).NotTo(HaveOccurred())

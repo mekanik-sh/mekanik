@@ -4,9 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.22.0
-  name: remediationpolicies.mekanik.sh
+  name: remediationpolicies.mekanik-sh.github.io
 spec:
-  group: mekanik.sh
+  group: mekanik-sh.github.io
   names:
     kind: RemediationPolicy
     listKind: RemediationPolicyList
@@ -235,7 +235,7 @@ spec:
                     minimum: 0
                     type: integer
                   taintKey:
-                    default: mekanik.sh/unvalidated
+                    default: mekanik-sh.github.io/unvalidated
                     description: |-
                       taintKey is the taint new nodes register with. It is removed once the
                       node has passed validation.

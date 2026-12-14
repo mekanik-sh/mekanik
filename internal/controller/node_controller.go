@@ -44,10 +44,10 @@ type NodeReconciler struct {
 }
 
 // +kubebuilder:rbac:groups="",resources=nodes,verbs=get;list;watch;update;patch;delete
-// +kubebuilder:rbac:groups=mekanik.sh,resources=remediationpolicies,verbs=get;list;watch
-// +kubebuilder:rbac:groups=mekanik.sh,resources=noderemediations,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=mekanik.sh,resources=quarantineddevices,verbs=get;list;watch;create;update;patch
-// +kubebuilder:rbac:groups=mekanik.sh,resources=quarantineddevices/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=mekanik-sh.github.io,resources=remediationpolicies,verbs=get;list;watch
+// +kubebuilder:rbac:groups=mekanik-sh.github.io,resources=noderemediations,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=mekanik-sh.github.io,resources=quarantineddevices,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups=mekanik-sh.github.io,resources=quarantineddevices/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 // Reconcile handles one node.

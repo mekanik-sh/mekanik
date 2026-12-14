@@ -2,9 +2,9 @@
 # since it depends on service name and namespace that are out of this kustomize package.
 # It should be run by config/default
 resources:
-- bases/mekanik.sh_remediationpolicies.yaml
-- bases/mekanik.sh_noderemediations.yaml
-- bases/mekanik.sh_quarantineddevices.yaml
+- bases/mekanik-sh.github.io_remediationpolicies.yaml
+- bases/mekanik-sh.github.io_noderemediations.yaml
+- bases/mekanik-sh.github.io_quarantineddevices.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches:

@@ -27,7 +27,7 @@ type RemediationPolicyReconciler struct {
 	Clock clock.PassiveClock
 }
 
-// +kubebuilder:rbac:groups=mekanik.sh,resources=remediationpolicies/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=mekanik-sh.github.io,resources=remediationpolicies/status,verbs=get;update;patch
 
 // Reconcile recounts the nodes a policy governs.
 func (r *RemediationPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {

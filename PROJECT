@@ -3,7 +3,7 @@
 # and allow the plugins properly work.
 # More info: https://book.kubebuilder.io/reference/project-config.html
 cliVersion: 4.16.0
-domain: sh
+domain: github.io
 layout:
 - go.kubebuilder.io/v4
 projectName: mekanik
@@ -11,23 +11,23 @@ repo: github.com/mekanik-sh/mekanik
 resources:
 - api:
     crdVersion: v1
-  domain: sh
-  group: mekanik
+  domain: github.io
+  group: mekanik-sh
   kind: RemediationPolicy
   path: github.com/mekanik-sh/mekanik/api/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
   controller: true
-  domain: sh
-  group: mekanik
+  domain: github.io
+  group: mekanik-sh
   kind: NodeRemediation
   path: github.com/mekanik-sh/mekanik/api/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
-  domain: sh
-  group: mekanik
+  domain: github.io
+  group: mekanik-sh
   kind: QuarantinedDevice
   path: github.com/mekanik-sh/mekanik/api/v1alpha1
   version: v1alpha1

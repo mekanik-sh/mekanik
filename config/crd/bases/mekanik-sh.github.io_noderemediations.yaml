@@ -4,9 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.22.0
-  name: noderemediations.mekanik.sh
+  name: noderemediations.mekanik-sh.github.io
 spec:
-  group: mekanik.sh
+  group: mekanik-sh.github.io
   names:
     kind: NodeRemediation
     listKind: NodeRemediationList

@@ -17,20 +17,20 @@ import (
 
 const (
 	// TaintProblem keeps new pods off a node with a bad condition. Its value is the condition type.
-	TaintProblem = "mekanik.sh/problem"
+	TaintProblem = "mekanik-sh.github.io/problem"
 	// TaintFailed marks a node that remediation could not fix in place.
-	TaintFailed = "mekanik.sh/failed"
+	TaintFailed = "mekanik-sh.github.io/failed"
 	// DefaultStartupTaint is the taint new nodes register with.
-	DefaultStartupTaint = "mekanik.sh/unvalidated"
+	DefaultStartupTaint = "mekanik-sh.github.io/unvalidated"
 
 	// AnnHealthyCycles is the agent's count of consecutive all-healthy check cycles (capped).
-	AnnHealthyCycles = "mekanik.sh/healthy-cycles"
+	AnnHealthyCycles = "mekanik-sh.github.io/healthy-cycles"
 	// AnnDeviceUUIDs is the comma-separated list of device UUIDs present on the node.
-	AnnDeviceUUIDs = "mekanik.sh/device-uuids"
+	AnnDeviceUUIDs = "mekanik-sh.github.io/device-uuids"
 	// AnnFaultyUUIDs is the comma-separated list of device UUIDs the checks blame.
-	AnnFaultyUUIDs = "mekanik.sh/faulty-device-uuids"
+	AnnFaultyUUIDs = "mekanik-sh.github.io/faulty-device-uuids"
 	// AnnCordonedBy marks a node this operator cordoned, so it only uncordons its own.
-	AnnCordonedBy = "mekanik.sh/cordoned-by"
+	AnnCordonedBy = "mekanik-sh.github.io/cordoned-by"
 	// CordonedByValue is the value written to AnnCordonedBy.
 	CordonedByValue = "mekanik"
 

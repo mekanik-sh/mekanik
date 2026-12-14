@@ -34,19 +34,19 @@ import (
 
 const (
 	namespace    = "mekanik-system"
-	problemTaint = "mekanik.sh/problem"
-	poolLabel    = "mekanik.sh/e2e-pool=workers"
+	problemTaint = "mekanik-sh.github.io/problem"
+	poolLabel    = "mekanik-sh.github.io/e2e-pool=workers"
 )
 
 const policyYAML = `
-apiVersion: mekanik.sh/v1alpha1
+apiVersion: mekanik-sh.github.io/v1alpha1
 kind: RemediationPolicy
 metadata:
   name: e2e
 spec:
   nodeSelector:
     matchLabels:
-      mekanik.sh/e2e-pool: workers
+      mekanik-sh.github.io/e2e-pool: workers
   conditions:
   - type: GPUXidError
     tolerationDuration: 30s

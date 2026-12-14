@@ -43,7 +43,7 @@ type NodeRemediationReconciler struct {
 	Recorder  events.EventRecorder
 }
 
-// +kubebuilder:rbac:groups=mekanik.sh,resources=noderemediations/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=mekanik-sh.github.io,resources=noderemediations/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch;delete
 // +kubebuilder:rbac:groups="",resources=pods/status,verbs=patch
 // +kubebuilder:rbac:groups="",resources=pods/eviction,verbs=create

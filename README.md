@@ -23,7 +23,7 @@ AWS or NVIDIA, so it runs on any cluster.
 1. **Detect.** A node agent runs hardware checks every 30 seconds and writes
    the results as node conditions. Checks fail closed: an error, a timeout, a
    hung tool or a missing dependency marks the node unhealthy.
-2. **Hold.** A bad condition first taints the node (`mekanik.sh/problem`,
+2. **Hold.** A bad condition first taints the node (`mekanik-sh.github.io/problem`,
    `NoSchedule`). New pods stay away; running pods are left alone, because many
    problems clear on their own.
 3. **Escalate.** If the condition outlasts its toleration window, the
@@ -170,7 +170,7 @@ with nodes that register with the startup taint unless you intend them to wait.
 
 | Strategy | Effect | Use when |
 |---|---|---|
-| `None` | Node stays drained, cordoned and tainted `mekanik.sh/failed`. It is released automatically once its conditions heal. | Bare metal, or any cluster where a person repairs hardware. |
+| `None` | Node stays drained, cordoned and tainted `mekanik-sh.github.io/failed`. It is released automatically once its conditions heal. | Bare metal, or any cluster where a person repairs hardware. |
 | `DeleteNode` | Deletes the Node object. | Something else reaps machines whose Node is gone. On its own the kubelet simply re-registers. |
 | `Karpenter` | Deletes the node's `NodeClaim`; Karpenter terminates the instance and provisions a new one. | Karpenter clusters. |
 | `ClusterAPI` | Deletes the `Machine` named in the node's annotations. | Self-managed Cluster API clusters, where Machines live in the same cluster. With a separate management cluster, point a `MachineHealthCheck` at the node conditions instead. |
@@ -180,7 +180,7 @@ with nodes that register with the startup taint unless you intend them to wait.
 New nodes must register with the startup taint; the controller cannot add it
 without a race against the scheduler.
 
-- kubelet: `--register-with-taints=mekanik.sh/unvalidated=true:NoSchedule`
+- kubelet: `--register-with-taints=mekanik-sh.github.io/unvalidated=true:NoSchedule`
 - Karpenter: `startupTaints` on the NodePool
 - Managed node groups: the node group's taint setting
 

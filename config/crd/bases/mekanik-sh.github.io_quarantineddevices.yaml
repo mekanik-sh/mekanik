@@ -4,9 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.22.0
-  name: quarantineddevices.mekanik.sh
+  name: quarantineddevices.mekanik-sh.github.io
 spec:
-  group: mekanik.sh
+  group: mekanik-sh.github.io
   names:
     kind: QuarantinedDevice
     listKind: QuarantinedDeviceList

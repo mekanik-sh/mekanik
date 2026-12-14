@@ -78,7 +78,8 @@ func (e Evaluation) SettleAt(settle time.Duration) time.Time {
 // Evaluate checks the node's conditions against the policy's rules. A
 // condition is a problem when its status is anything but False, or when its
 // heartbeat is older than the policy's heartbeat timeout. A condition that is
-// absent is no signal: it is not a problem, but AllPresent is false.
+// absent makes AllPresent false, and becomes a problem itself once the
+// policy's missing-condition grace has passed: nothing is checking the node.
 func Evaluate(node *corev1.Node, policy *v1alpha1.RemediationPolicy, now time.Time) Evaluation {
 	eval := Evaluation{AllPresent: true}
 	hb := policy.Spec.Heartbeat()
@@ -87,6 +88,17 @@ func Evaluate(node *corev1.Node, policy *v1alpha1.RemediationPolicy, now time.Ti
 		cond := FindCondition(node, rule.Type)
 		if cond == nil {
 			eval.AllPresent = false
+			if grace := policy.Spec.MissingGrace(); grace > 0 {
+				from := node.CreationTimestamp.Time
+				if policy.CreationTimestamp.After(from) {
+					from = policy.CreationTimestamp.Time
+				}
+				if missing := from.Add(grace); !now.Before(missing) {
+					eval.Problems = append(eval.Problems, Problem{
+						Rule: rule, Reason: "ConditionMissing", Since: missing, Deadline: missing.Add(rule.Toleration()),
+					})
+				}
+			}
 			continue
 		}
 		since := cond.LastTransitionTime.Time

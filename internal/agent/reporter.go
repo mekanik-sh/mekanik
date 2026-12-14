@@ -25,12 +25,43 @@ type Reporter struct {
 	Now      func() time.Time
 	// Exec runs an action command; replaceable in tests.
 	Exec func(ctx context.Context, argv []string) (string, error)
+	// OnReset is told which devices a successful ResetGPU reset; nil means all.
+	OnReset func(at time.Time, uuids []string)
 
 	healthyCycles int
+	devices       []string
+	faulty        []string
+}
+
+const devicesPlaceholder = "{devices}"
+
+// resetCommand fills in the devices to reset. It returns the command, the
+// devices it names (nil when it resets them all), and why it cannot run.
+func (r *Reporter) resetCommand() ([]string, []string, string) {
+	targeted := false
+	for _, arg := range r.Actions.ResetGPU {
+		targeted = targeted || strings.Contains(arg, devicesPlaceholder)
+	}
+	if !targeted {
+		return r.Actions.ResetGPU, nil, ""
+	}
+	targets := r.faulty
+	if len(targets) == 0 {
+		targets = r.devices
+	}
+	if len(targets) == 0 {
+		return nil, nil, "no device is visible to reset"
+	}
+	argv := make([]string, len(r.Actions.ResetGPU))
+	for i, arg := range r.Actions.ResetGPU {
+		argv[i] = strings.ReplaceAll(arg, devicesPlaceholder, strings.Join(targets, ","))
+	}
+	return argv, append([]string{}, targets...), ""
 }
 
 // Publish writes the report as node conditions and annotations.
 func (r *Reporter) Publish(ctx context.Context, report Report) error {
+	r.devices, r.faulty = report.Devices, report.Faulty
 	node := &corev1.Node{}
 	if err := r.Client.Get(ctx, types.NamespacedName{Name: r.NodeName}, node); err != nil {
 		return err
@@ -120,8 +151,17 @@ func (r *Reporter) HandleActions(ctx context.Context) error {
 		var err error
 		switch action {
 		case v1alpha1.ActionResetGPU:
-			ok, msg := r.run(ctx, r.Actions.ResetGPU, "resetGPU")
-			err = r.report(ctx, rem, action, ok, msg)
+			argv, targets, blocked := r.resetCommand()
+			ok, msg := false, blocked
+			if blocked == "" {
+				if ok, msg = r.run(ctx, argv, "resetGPU"); ok && r.OnReset != nil {
+					r.OnReset(r.Now(), targets)
+				}
+				if len(targets) > 0 {
+					msg = strings.TrimSpace("reset " + strings.Join(targets, ",") + ": " + msg)
+				}
+			}
+			err = r.report(ctx, rem, action, ok, truncate(msg, 1024))
 		case v1alpha1.ActionReboot:
 			if len(r.Actions.Reboot) == 0 {
 				err = r.report(ctx, rem, action, false, "reboot is not enabled in the agent configuration")

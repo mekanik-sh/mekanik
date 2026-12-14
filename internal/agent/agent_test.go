@@ -208,6 +208,61 @@ func TestPublishWritesConditionsAndAnnotations(t *testing.T) {
 	}
 }
 
+func TestResetCommandTargetsFaultyDevices(t *testing.T) {
+	r := &Reporter{Actions: ActionsConfig{ResetGPU: []string{"nvidia-smi", "--gpu-reset", "-i", "{devices}"}}}
+	if _, _, blocked := r.resetCommand(); blocked == "" {
+		t.Error("with no device visible the reset must not run")
+	}
+	r.devices, r.faulty = []string{"GPU-a", "GPU-b", "GPU-c"}, []string{"GPU-b"}
+	argv, targets, _ := r.resetCommand()
+	if strings.Join(argv, " ") != "nvidia-smi --gpu-reset -i GPU-b" || strings.Join(targets, ",") != "GPU-b" {
+		t.Errorf("only the faulty GPU must be reset: %v %v", argv, targets)
+	}
+	r.faulty = nil
+	if argv, _, _ = r.resetCommand(); strings.Join(argv, " ") != "nvidia-smi --gpu-reset -i GPU-a,GPU-b,GPU-c" {
+		t.Errorf("with nothing blamed every GPU is reset: %v", argv)
+	}
+	r.Actions.ResetGPU = []string{"my-reset"}
+	if argv, targets, _ = r.resetCommand(); len(argv) != 1 || targets != nil {
+		t.Errorf("a command without the placeholder resets everything: %v %v", argv, targets)
+	}
+
+	// A reset clears the Xid latch of the GPUs it reset, and only those: a
+	// GPU that has left the bus resolves to nothing and stays latched.
+	log := filepath.Join(t.TempDir(), "kmsg")
+	if err := os.WriteFile(log, []byte("NVRM: Xid (PCI:0000:3b:00): 48, pid=1\nNVRM: Xid (PCI:0000:ff:00): 79, pid=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	x := checks.NewXid("xid", log, 0, nil, nil, nil, "")
+	runner := &Runner{Checks: []TimedCheck{{Check: x}, {Check: pciInventory{"0000:3b:00": "GPU-b"}}}}
+	blamed := func() string {
+		rs, err := x.Run(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(rs[0].FaultyDevices, ",")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for blamed() != "PCI:0000:3b:00,PCI:0000:ff:00" {
+		if time.Now().After(deadline) {
+			t.Fatalf("both Xids were not picked up: %q", blamed())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	runner.DevicesReset(time.Now(), []string{"GPU-b"})
+	if got := blamed(); got != "PCI:0000:ff:00" {
+		t.Errorf("after resetting GPU-b the latch holds %q, want only the GPU that fell off the bus", got)
+	}
+}
+
+type pciInventory map[string]string
+
+func (p pciInventory) Name() string                                 { return "pci" }
+func (p pciInventory) Conditions() []string                         { return nil }
+func (p pciInventory) Run(context.Context) ([]checks.Result, error) { return nil, nil }
+func (p pciInventory) Devices() []string                            { return nil }
+func (p pciInventory) UUIDForPCI(a string) string                   { return p[checks.NormalizePCI(a)] }
+
 func TestHandleActions(t *testing.T) {
 	rem := func(name, node string, action v1alpha1.ActionType, state v1alpha1.ActionState) *v1alpha1.NodeRemediation {
 		return &v1alpha1.NodeRemediation{

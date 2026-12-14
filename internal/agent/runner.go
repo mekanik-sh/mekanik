@@ -115,6 +115,27 @@ func (r *Runner) resolveDevice(dev string) string {
 	return ""
 }
 
+// DevicesReset tells every check that latches faults that devices were reset.
+// A nil list means every device.
+func (r *Runner) DevicesReset(at time.Time, uuids []string) {
+	var match func(pci string) bool
+	if uuids != nil {
+		set := map[string]bool{}
+		for _, u := range uuids {
+			set[u] = true
+		}
+		// A device that no longer resolves has left the bus: it was not reset.
+		match = func(pci string) bool { return set[r.resolveDevice(pci)] }
+	}
+	for _, c := range r.Checks {
+		if l, ok := c.Check.(interface {
+			DevicesReset(time.Time, func(string) bool)
+		}); ok {
+			l.DevicesReset(at, match)
+		}
+	}
+}
+
 func (r *Runner) runCheck(ctx context.Context, c TimedCheck) []checks.Result {
 	name := c.Name()
 	r.mu.Lock()

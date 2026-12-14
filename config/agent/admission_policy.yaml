@@ -1,0 +1,47 @@
+# The agent's RBAC cannot say "only your own node", so this policy does: a
+# request from the agent's service account is allowed only when the node its
+# token is bound to is the node being changed, or the node the remediation is
+# for. Without it a compromised agent could report for any node.
+#
+# Needs Kubernetes 1.32 or newer (ValidatingAdmissionPolicy, and service
+# account tokens that carry the node name). On older clusters remove this file
+# from kustomization.yaml. The username below must match the namespace and
+# namePrefix in config/default.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-own-node
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["UPDATE"]
+      resources: ["nodes", "nodes/status"]
+    - apiGroups: ["mekanik.sh"]
+      apiVersions: ["*"]
+      operations: ["UPDATE"]
+      resources: ["noderemediations/status"]
+  matchConditions:
+  - name: from-agent
+    expression: request.userInfo.username == "system:serviceaccount:mekanik-system:mekanik-agent"
+  variables:
+  - name: tokenNode
+    expression: >-
+      has(request.userInfo.extra) && "authentication.kubernetes.io/node-name" in request.userInfo.extra
+      ? request.userInfo.extra["authentication.kubernetes.io/node-name"][0] : ""
+  validations:
+  - expression: variables.tokenNode != ""
+    message: the agent's token is not bound to a node
+  - expression: >-
+      variables.tokenNode == (request.kind.kind == "Node" ? object.metadata.name : object.spec.nodeName)
+    message: the agent may only change its own node and remediations for its own node
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-own-node
+spec:
+  policyName: agent-own-node
+  validationActions: ["Deny"]

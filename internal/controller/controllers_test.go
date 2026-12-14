@@ -289,7 +289,7 @@ var _ = Describe("GPU health controllers", func() {
 			s.Conditions[0].Actions = []v1alpha1.ActionType{v1alpha1.ActionKillPods, v1alpha1.ActionReplace}
 		})
 		a, b, c := newNode("a"), newNode("b"), newNode("c")
-		newNode("d")
+		setCondition(newNode("d"), false)
 		pod := newPod("train", a, true)
 		setCondition(a, true)
 		setCondition(b, true)
@@ -330,6 +330,37 @@ var _ = Describe("GPU health controllers", func() {
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
 		Expect(policy.Status.DryRunPlan).To(BeEmpty())
 		Expect(policy.Status.Remediating).To(Equal(int32(1)))
+	})
+
+	It("treats a node that never reported its conditions as a problem after the grace period", func() {
+		newPolicy(func(s *v1alpha1.RemediationPolicySpec) {
+			s.MissingConditionGrace = &metav1.Duration{Duration: 3 * time.Minute}
+		})
+		silent, reporting := newNode("silent"), newNode("reporting")
+		setCondition(reporting, false)
+		reconcileNode(silent)
+		Expect(ownTaints(silent)).To(BeEmpty(), "inside the grace period")
+
+		clk.Step(4 * time.Minute)
+		reconcileNode(silent)
+		reconcileNode(reporting)
+		Expect(ownTaints(silent)).To(ContainElement(health.TaintProblem), "no agent report is not a healthy report")
+		Expect(ownTaints(reporting)).To(BeEmpty())
+		Expect(remFor(silent)).To(BeNil(), "still inside the toleration")
+
+		clk.Step(6 * time.Minute)
+		reconcileNode(silent)
+		Expect(remFor(silent)).NotTo(BeNil())
+
+		// The agent starting to report clears it like any other problem.
+		late := newNode("late")
+		clk.Step(4 * time.Minute)
+		reconcileNode(late)
+		Expect(ownTaints(late)).To(ContainElement(health.TaintProblem))
+		setCondition(late, false)
+		clk.Step(2 * time.Minute)
+		reconcileNode(late)
+		Expect(ownTaints(late)).To(BeEmpty())
 	})
 
 	It("pauses a running remediation when the policy is switched to dry run", func() {

@@ -146,6 +146,14 @@ type RemediationPolicySpec struct {
 	// +optional
 	HeartbeatTimeout *metav1.Duration `json:"heartbeatTimeout,omitempty"`
 
+	// missingConditionGrace is how long a node may go without reporting a
+	// condition this policy lists before that counts as a problem, so a node
+	// whose agent never started is not taken for healthy. It runs from the
+	// creation of the node or of the policy, whichever is later. "0s" disables it.
+	// +kubebuilder:default="5m"
+	// +optional
+	MissingConditionGrace *metav1.Duration `json:"missingConditionGrace,omitempty"`
+
 	// historyTTL is how long finished NodeRemediations are kept.
 	// +kubebuilder:default="24h"
 	// +optional
@@ -283,6 +291,11 @@ func (s *RemediationPolicySpec) Settle() time.Duration {
 // ActionWait returns the action timeout with the default applied.
 func (s *RemediationPolicySpec) ActionWait() time.Duration {
 	return durationOr(s.ActionTimeout, 10*time.Minute)
+}
+
+// MissingGrace returns the missing-condition grace with the default applied; zero means disabled.
+func (s *RemediationPolicySpec) MissingGrace() time.Duration {
+	return durationOr(s.MissingConditionGrace, 5*time.Minute)
 }
 
 // Heartbeat returns the heartbeat timeout; zero means disabled.

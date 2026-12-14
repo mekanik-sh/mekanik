@@ -88,6 +88,7 @@ every field with comments. The main ones:
 | `settleDuration` | How long all conditions must stay healthy before the node is trusted again. | `1m` |
 | `actionTimeout` | How long each action gets to clear the condition. | `10m` |
 | `heartbeatTimeout` | A condition not refreshed for this long counts as bad. | off |
+| `missingConditionGrace` | A listed condition the node has never reported counts as bad after this long, so a node whose agent never started is not taken for healthy. `0s` turns it off. | `5m` |
 | `drain.timeout`, `drain.overridePDBs` | Evictions respect PodDisruptionBudgets for `timeout`, then pods are deleted directly. | `2m`, `true` |
 | `replace.strategy` | What `Replace` does after draining (below). | `None` |
 | `startup` | Enables startup validation. | off |
@@ -182,15 +183,38 @@ Configured in the agent ConfigMap. Each check has a `timeout` (default 20s).
 
 | Type | Conditions written | What it looks at |
 |---|---|---|
-| `nvidia-smi` | `GPUMissing`, `GPUMemoryError`, `GPUThermal` | GPU count, unreadable devices, uncorrectable ECC errors, pending page retirement, temperature. |
-| `xid` | `GPUXidError` | Fatal Xid and SXid codes read from `/dev/kmsg`, so they are seen even when the driver tooling hangs. The fatal list is yours to tune, with per-model overrides. |
+| `nvidia-smi` | `GPUMissing`, `GPUMemoryError`, `GPUThermal` | GPU count, unreadable devices, uncorrectable ECC errors, pending page retirement (up to V100), row remapping pending or failed (A100, H100 and later), temperature. |
+| `xid` | `GPUXidError` | Fatal Xid and SXid codes read from `/dev/kmsg`, so they are seen even when the driver tooling hangs. A fatal code stays on its GPU until the agent resets that GPU or the node reboots. The fatal list is yours to tune, with per-model overrides. |
 | `network` | `NetworkAdapterDegraded` (configurable) | Count of interfaces up and RDMA ports active (EFA, InfiniBand, RoCE). |
 | `metrics` | per rule | Thresholds on a Prometheus endpoint such as dcgm-exporter. |
 | `exec` | configurable | Any command; exit 0 is healthy. Use this for other vendors' accelerators or site-specific tests. |
 | `fake` | configurable | Reads results from a JSON file. For tests. |
 
 GPU reset and reboot commands are also set in the ConfigMap. Reboot is
-disabled until you give it a command.
+disabled until you give it a command. The reset command names the GPUs to
+reset through `{devices}`: the ones the checks blame, or all of them when
+none is blamed.
+
+Things to set for your own nodes:
+
+- **`expectedCount`** on the `nvidia-smi` check, when every node in the pool
+  has the same number of GPUs. Without it the agent only remembers the most
+  GPUs each node has shown, so a node that was already one short when the
+  agent first ran is not caught.
+- **The policy's conditions must match the checks you run.** A condition the
+  policy lists but no check writes makes every node a problem after
+  `missingConditionGrace`.
+- **`metrics` rules** only for metrics your GPUs export. A missing metric
+  fails its rule; the row-remap metric does not exist on V100 and older.
+
+### Agent permissions
+
+The agent runs privileged on the node. In the cluster it may only change its
+own node and report on remediations for its own node: a
+ValidatingAdmissionPolicy compares each request with the node the agent's
+token is bound to. That needs Kubernetes 1.32 or newer; on older clusters
+remove `admission_policy.yaml` from `config/agent/kustomization.yaml`, and an
+agent can then write to any node.
 
 ## Observability
 

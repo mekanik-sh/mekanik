@@ -147,6 +147,14 @@ spec:
                   maxUnavailable caps how many governed nodes may be under remediation or
                   failed at once, as a count or a percentage (rounded up).
                 x-kubernetes-int-or-string: true
+              missingConditionGrace:
+                default: 5m
+                description: |-
+                  missingConditionGrace is how long a node may go without reporting a
+                  condition this policy lists before that counts as a problem, so a node
+                  whose agent never started is not taken for healthy. It runs from the
+                  creation of the node or of the policy, whichever is later. "0s" disables it.
+                type: string
               nodeSelector:
                 description: nodeSelector selects the nodes this policy governs. Empty
                   selects all nodes.

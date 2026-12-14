@@ -69,7 +69,8 @@ func main() {
 		os.Exit(1)
 	}
 	runner := &agent.Runner{Checks: built}
-	reporter := &agent.Reporter{Client: c, NodeName: nodeName, Actions: cfg.Actions, Now: time.Now}
+	reporter := &agent.Reporter{Client: c, NodeName: nodeName, Actions: cfg.Actions, Now: time.Now,
+		OnReset: runner.DevicesReset}
 	log.Info("Starting", "node", nodeName, "checks", len(built), "interval", cfg.Interval.Duration, "gpuModel", gpuModel)
 
 	cycle := func() {

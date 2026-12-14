@@ -172,6 +172,112 @@ func TestXid(t *testing.T) {
 	}
 }
 
+func TestXidLatch(t *testing.T) {
+	dir := t.TempDir()
+	bootID := filepath.Join(dir, "boot_id")
+	state := filepath.Join(dir, "xid.json")
+	if err := os.WriteFile(bootID, []byte("boot-1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	newCheck := func() *Xid {
+		x := NewXid("xid", "unused", 0, nil, nil, nil, "")
+		x.Now = func() time.Time { return now }
+		x.StatePath, x.BootIDPath = state, bootID
+		x.started, x.opened = true, true
+		x.load()
+		return x
+	}
+	line := func(pci string, code int) string {
+		return "NVRM: Xid (PCI:" + pci + "): " + itoa(int64(code)) + ", pid=1\n"
+	}
+	devices := func(x *Xid) string {
+		return strings.Join(results(t, x)[ConditionGPUXidError].FaultyDevices, ",")
+	}
+
+	x := newCheck()
+	x.scan(strings.NewReader(line("0000:3b:00", 79)))
+	now = now.Add(time.Minute)
+	x.scan(strings.NewReader(line("0000:5e:00", 48)))
+	if got := devices(x); got != "PCI:0000:3b:00,PCI:0000:5e:00" {
+		t.Fatalf("both failing GPUs must be blamed, got %q", got)
+	}
+	now = now.Add(24 * time.Hour)
+	if got := devices(x); got != "PCI:0000:3b:00,PCI:0000:5e:00" {
+		t.Fatalf("a fatal Xid must not clear because time passed, got %q", got)
+	}
+
+	// Resetting one GPU clears that GPU only.
+	x.DevicesReset(now, func(pci string) bool { return pci == "PCI:0000:5e:00" })
+	if got := devices(x); got != "PCI:0000:3b:00" {
+		t.Fatalf("after resetting 5e: %q", got)
+	}
+
+	// An agent restart in the same boot keeps the latch, and a replay of the
+	// kernel log does not bring back what a reset cleared.
+	restarted := newCheck()
+	restarted.BootTime = now.Add(-48 * time.Hour)
+	restarted.scan(strings.NewReader("4,1,60000000,-;" + line("0000:5e:00", 48)))
+	if got := devices(restarted); got != "PCI:0000:3b:00" {
+		t.Fatalf("after agent restart: %q", got)
+	}
+
+	// A new fatal code after the reset latches again.
+	restarted.BootTime = time.Time{}
+	now = now.Add(time.Minute)
+	restarted.scan(strings.NewReader(line("0000:5e:00", 48)))
+	if got := devices(restarted); got != "PCI:0000:3b:00,PCI:0000:5e:00" {
+		t.Fatalf("new Xid after reset: %q", got)
+	}
+	restarted.DevicesReset(now, nil)
+	if r := results(t, restarted)[ConditionGPUXidError]; !r.Healthy {
+		t.Fatalf("resetting every device must clear everything: %+v", r)
+	}
+
+	// A reboot clears the latch.
+	x = newCheck()
+	x.scan(strings.NewReader(line("0000:3b:00", 79)))
+	if err := os.WriteFile(bootID, []byte("boot-2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := results(t, newCheck())[ConditionGPUXidError]; !r.Healthy {
+		t.Fatalf("a reboot must clear latched codes: %+v", r)
+	}
+}
+
+func TestNvidiaSmiRowRemappingAndCount(t *testing.T) {
+	gpus := "0, GPU-aaa, 00000000:3B:00.0, NVIDIA H100, 41, 0, [N/A]\n1, GPU-bbb, 00000000:5E:00.0, NVIDIA H100, 43, 0, [N/A]\n"
+	n := &NvidiaSmi{CheckName: "gpu", CountPath: filepath.Join(t.TempDir(), "count")}
+	memory := func(remapped string) Result {
+		t.Helper()
+		rs, err := n.evaluate(gpus, remapped)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rs[1]
+	}
+	for _, unsupported := range []string{"", "No devices were found\n", "GPU-aaa, [N/A], [N/A]\n", "GPU-aaa, No, No\nGPU-bbb, No, No\n"} {
+		if r := memory(unsupported); !r.Healthy {
+			t.Errorf("remapped rows %q must be healthy: %+v", unsupported, r)
+		}
+	}
+	if r := memory("GPU-aaa, No, No\nGPU-bbb, Yes, No\n"); r.Healthy || r.Reason != "RowRemapPending" || strings.Join(r.FaultyDevices, ",") != "GPU-bbb" {
+		t.Errorf("pending remap: %+v", r)
+	}
+	if r := memory("GPU-aaa, No, Yes\nGPU-bbb, No, No\n"); r.Healthy || r.Reason != "RowRemapFailure" || strings.Join(r.FaultyDevices, ",") != "GPU-aaa" {
+		t.Errorf("failed remap: %+v", r)
+	}
+
+	// With no expected count, a node that had two GPUs and now shows one is missing one.
+	rs, err := n.evaluate(strings.SplitAfter(gpus, "\n")[0], "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rs[0].Healthy || rs[0].Reason != "GPUCountLow" {
+		t.Errorf("a GPU that disappeared must be noticed: %+v", rs[0])
+	}
+}
+
 func itoa(n int64) string {
 	if n == 0 {
 		return "0"

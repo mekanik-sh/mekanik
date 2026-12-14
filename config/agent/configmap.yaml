@@ -9,7 +9,9 @@ data:
     # tool marks its conditions unhealthy.
     interval: 30s
     checks:
-    # GPU presence, uncorrectable memory errors and temperature.
+    # GPU presence, uncorrectable memory errors and temperature. Memory covers
+    # ECC errors, pending page retirement (up to V100) and row remapping that
+    # is pending or has failed (A100, H100 and later).
     # Writes GPUMissing, GPUMemoryError, GPUThermal.
     - name: gpu
       type: nvidia-smi
@@ -18,13 +20,19 @@ data:
       # containerised driver use:
       #   ["chroot", "/host/run/nvidia/driver", "nvidia-smi"] and mount the host root at /host.
       command: ["nsenter", "-t", "1", "-m", "--", "nvidia-smi"]
-      # expectedCount: 8        # GPUs each node must have; unset means at least one
+      # GPUs each node must have. Set it when every node in the pool has the
+      # same number. Unset, a node must keep the most GPUs it has ever shown
+      # (remembered in /var/lib/mekanik on the node), so one that drops from
+      # 4 to 3 is caught, but one that has only ever shown 3 is not.
+      # expectedCount: 8
       maxTemperatureC: 90
     # Fatal Xid/SXid codes read straight from the kernel log. Writes GPUXidError.
+    # A fatal code stays on its GPU until the agent resets that GPU or the node
+    # reboots; time passing does not clear it.
     - name: xid
       type: xid
       path: /dev/kmsg
-      clearAfter: 2m
+      # clearAfter: 30m         # also clear this long after the last fatal code; off by default
       # fatal: [48, 62, 64, 74, 79, 95, 119, 120]   # the default; tune for your fleet
       # ignore: []
       # families:
@@ -37,7 +45,9 @@ data:
     #   expectedRDMAPorts: 4    # ACTIVE ports under /sys/class/infiniband (EFA, InfiniBand, RoCE)
     #   interfaceGlob: "eth*"
     #   expectedInterfaces: 1
-    # Thresholds on a Prometheus endpoint such as dcgm-exporter.
+    # Thresholds on a Prometheus endpoint such as dcgm-exporter. A metric that
+    # is absent fails its rule, so only list metrics your GPUs export: the
+    # row-remap metric below does not exist on V100 and older.
     # - name: dcgm
     #   type: metrics
     #   url: http://127.0.0.1:9400/metrics
@@ -50,6 +60,8 @@ data:
     #   command: ["/host/usr/local/bin/my-check"]
     actions:
       timeout: 2m
-      resetGPU: ["nsenter", "-t", "1", "-m", "--", "nvidia-smi", "--gpu-reset"]
+      # {devices} becomes the UUIDs of the GPUs the checks blame, or of every
+      # GPU when none is blamed. Without -i nvidia-smi resets all of them.
+      resetGPU: ["nsenter", "-t", "1", "-m", "--", "nvidia-smi", "--gpu-reset", "-i", "{devices}"]
       # Reboot is off until a command is set:
       # reboot: ["nsenter", "-t", "1", "-m", "-u", "-i", "-n", "-p", "--", "systemctl", "reboot"]

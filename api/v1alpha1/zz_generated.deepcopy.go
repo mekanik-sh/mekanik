@@ -445,6 +445,11 @@ func (in *RemediationPolicySpec) DeepCopyInto(out *RemediationPolicySpec) {
 		*out = new(v1.Duration)
 		**out = **in
 	}
+	if in.MissingConditionGrace != nil {
+		in, out := &in.MissingConditionGrace, &out.MissingConditionGrace
+		*out = new(v1.Duration)
+		**out = **in
+	}
 	if in.HistoryTTL != nil {
 		in, out := &in.HistoryTTL, &out.HistoryTTL
 		*out = new(v1.Duration)

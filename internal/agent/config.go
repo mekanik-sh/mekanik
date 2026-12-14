@@ -41,6 +41,9 @@ type CheckConfig struct {
 	// nvidia-smi
 	ExpectedCount   int `json:"expectedCount,omitempty"`
 	MaxTemperatureC int `json:"maxTemperatureC,omitempty"`
+	// StatePath overrides where the nvidia-smi check keeps its GPU count and
+	// the xid check its latched codes.
+	StatePath string `json:"statePath,omitempty"`
 
 	// xid; Path is also the fake check's file.
 	Path       string             `json:"path,omitempty"`
@@ -67,6 +70,10 @@ type CheckConfig struct {
 // ActionsConfig holds the commands for node-local remediation actions. An
 // action with no command is disabled: the agent reports it as failed.
 type ActionsConfig struct {
+	// ResetGPU is the reset command. An argument "{devices}" is replaced by
+	// the comma-separated UUIDs to reset: the devices the checks blame, or
+	// every device when none is blamed. Without it the command is taken to
+	// reset every device.
 	ResetGPU []string        `json:"resetGPU,omitempty"`
 	Reboot   []string        `json:"reboot,omitempty"`
 	Timeout  metav1.Duration `json:"timeout,omitempty"`
@@ -92,6 +99,17 @@ func LoadConfig(path string) (*Config, error) {
 		return nil, fmt.Errorf("%s configures no checks", path)
 	}
 	return cfg, nil
+}
+
+// StateDir is where checks keep what must survive an agent restart. The
+// DaemonSet mounts it from the host.
+const StateDir = "/var/lib/mekanik"
+
+func orDefault(s, def string) string {
+	if s != "" {
+		return s
+	}
+	return def
 }
 
 // TimedCheck pairs a check with its timeout.
@@ -121,10 +139,12 @@ func BuildChecks(cfg *Config, gpuModel string) ([]TimedCheck, error) {
 			if len(cmd) == 0 {
 				cmd = []string{"nvidia-smi"}
 			}
-			check = &checks.NvidiaSmi{CheckName: c.Name, Command: cmd, ExpectedCount: c.ExpectedCount, MaxTemperatureC: c.MaxTemperatureC}
+			check = &checks.NvidiaSmi{CheckName: c.Name, Command: cmd, ExpectedCount: c.ExpectedCount, MaxTemperatureC: c.MaxTemperatureC,
+				CountPath: orDefault(c.StatePath, StateDir+"/gpu-count-"+c.Name)}
 		case "xid":
 			x := checks.NewXid(c.Name, c.Path, c.ClearAfter.Duration, c.Fatal, c.Ignore, c.Families, gpuModel)
 			x.BootTime = checks.BootTime()
+			x.StatePath = orDefault(c.StatePath, StateDir+"/xid-state-"+c.Name+".json")
 			check = x
 		case "network":
 			n, err := checks.NewNetwork(c.Name, c.Condition, c.SysfsRoot, c.InterfaceGlob, c.ExpectedInterfaces, c.ExpectedRDMAPorts)

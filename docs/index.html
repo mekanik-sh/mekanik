@@ -47,6 +47,11 @@
   }
   .hero h1 { font-size: clamp(56px, 9vw, 104px); font-weight: 600; line-height: 1; margin: 0 0 28px; letter-spacing: -0.01em; }
   .hero p { font-size: clamp(19px, 2.4vw, 26px); margin: 0 0 44px; color: var(--ink); }
+  .pill {
+    display: inline-block; margin-bottom: 22px; padding: 5px 16px; border-radius: 999px;
+    border: 1.5px solid var(--brand); color: var(--brand); background: #fff;
+    font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  }
   .btn {
     display: inline-block; background: var(--ink); color: #fff; text-decoration: none;
     font-weight: 600; font-size: 17px; padding: 14px 64px; border-radius: 2px;
@@ -102,6 +107,7 @@
 </nav>
 
 <div class="hero">
+  <span class="pill">Beta</span>
   <h1>Mekanik</h1>
   <p>Healthy GPU Nodes for Any Kubernetes Cluster</p>
   <a class="btn" href="#install">Get Started</a>
@@ -183,7 +189,7 @@
 <section class="install center" id="install">
   <div class="wrap">
     <h2>Install in Two Commands</h2>
-    <p>Nothing happens to any node until a policy exists, and the sample policy starts in dry run.</p>
+    <p>Nothing happens to any node until a policy exists, and the sample policy starts in dry run. Mekanik is in beta: it is tested end to end on kind, not yet on real GPU hardware, so run it in dry run first.</p>
 <pre><span class="c"># the operator: CRDs, controller, and the agent on GPU nodes</span>
 kubectl apply -f https://github.com/mekanik-sh/mekanik/releases/latest/download/install.yaml
 

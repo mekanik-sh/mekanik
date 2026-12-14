@@ -13,6 +13,11 @@ It follows the design Netflix described in
 (October 2026), built as a standalone operator with no dependency on Karpenter,
 AWS or NVIDIA, so it runs on any cluster.
 
+> **Status: beta.** The controller and agent are covered by automated tests,
+> including an end-to-end run on a kind cluster, but have not yet been run on
+> real GPU hardware. Start with `dryRun: true`, and expect the API
+> (`v1alpha1`) to change. See [what is and is not verified](#what-is-and-is-not-verified).
+
 ## What it does
 
 1. **Detect.** A node agent runs hardware checks every 30 seconds and writes

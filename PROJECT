@@ -7,14 +7,14 @@ domain: sh
 layout:
 - go.kubebuilder.io/v4
 projectName: mekanik
-repo: github.com/Deepak-du/mekanik
+repo: github.com/mekanik-sh/mekanik
 resources:
 - api:
     crdVersion: v1
   domain: sh
   group: mekanik
   kind: RemediationPolicy
-  path: github.com/Deepak-du/mekanik/api/v1alpha1
+  path: github.com/mekanik-sh/mekanik/api/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
@@ -22,13 +22,13 @@ resources:
   domain: sh
   group: mekanik
   kind: NodeRemediation
-  path: github.com/Deepak-du/mekanik/api/v1alpha1
+  path: github.com/mekanik-sh/mekanik/api/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
   domain: sh
   group: mekanik
   kind: QuarantinedDevice
-  path: github.com/Deepak-du/mekanik/api/v1alpha1
+  path: github.com/mekanik-sh/mekanik/api/v1alpha1
   version: v1alpha1
 version: "3"

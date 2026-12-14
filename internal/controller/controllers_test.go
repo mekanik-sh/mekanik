@@ -19,9 +19,9 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	v1alpha1 "github.com/Deepak-du/mekanik/api/v1alpha1"
-	"github.com/Deepak-du/mekanik/internal/health"
-	"github.com/Deepak-du/mekanik/internal/remediation"
+	v1alpha1 "github.com/mekanik-sh/mekanik/api/v1alpha1"
+	"github.com/mekanik-sh/mekanik/internal/health"
+	"github.com/mekanik-sh/mekanik/internal/remediation"
 )
 
 const cond = "GPUXidError"

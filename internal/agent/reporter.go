@@ -13,8 +13,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	v1alpha1 "github.com/Deepak-du/mekanik/api/v1alpha1"
-	"github.com/Deepak-du/mekanik/internal/health"
+	v1alpha1 "github.com/mekanik-sh/mekanik/api/v1alpha1"
+	"github.com/mekanik-sh/mekanik/internal/health"
 )
 
 // Reporter writes check results to the agent's Node and runs requested actions.

@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Deepak-du/mekanik/internal/agent/checks"
-	"github.com/Deepak-du/mekanik/internal/health"
+	"github.com/mekanik-sh/mekanik/internal/agent/checks"
+	"github.com/mekanik-sh/mekanik/internal/health"
 )
 
 // Report is the outcome of one check cycle.

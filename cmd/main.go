@@ -37,8 +37,8 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
-	mekanikv1alpha1 "github.com/Deepak-du/mekanik/api/v1alpha1"
-	"github.com/Deepak-du/mekanik/internal/controller"
+	mekanikv1alpha1 "github.com/mekanik-sh/mekanik/api/v1alpha1"
+	"github.com/mekanik-sh/mekanik/internal/controller"
 	// +kubebuilder:scaffold:imports
 )
 

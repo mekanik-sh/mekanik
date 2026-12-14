@@ -9,7 +9,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	v1alpha1 "github.com/Deepak-du/mekanik/api/v1alpha1"
+	v1alpha1 "github.com/mekanik-sh/mekanik/api/v1alpha1"
 )
 
 // Replacer removes a drained node from the cluster so its provisioner can bring up a new one.

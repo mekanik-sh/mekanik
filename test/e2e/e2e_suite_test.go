@@ -28,7 +28,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"github.com/Deepak-du/mekanik/test/utils"
+	"github.com/mekanik-sh/mekanik/test/utils"
 )
 
 const (

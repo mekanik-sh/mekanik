@@ -52,7 +52,7 @@ and set `startup.requiredHealthyCycles: 0`.
 Needs Kubernetes 1.32 or newer and kubectl pointed at the target cluster.
 
 ```sh
-kubectl apply -f https://github.com/Deepak-du/mekanik/releases/latest/download/install.yaml
+kubectl apply -f https://github.com/mekanik-sh/mekanik/releases/latest/download/install.yaml
 ```
 
 That installs the CRDs, the controller, and the agent (on nodes labelled
@@ -61,7 +61,7 @@ happens to any node until a policy exists. Add the sample one, which starts in
 dry run:
 
 ```sh
-kubectl apply -f https://github.com/Deepak-du/mekanik/releases/latest/download/policy.yaml
+kubectl apply -f https://github.com/mekanik-sh/mekanik/releases/latest/download/policy.yaml
 kubectl get remediationpolicies
 ```
 

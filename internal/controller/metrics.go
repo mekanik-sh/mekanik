@@ -10,8 +10,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 
-	v1alpha1 "github.com/Deepak-du/mekanik/api/v1alpha1"
-	"github.com/Deepak-du/mekanik/internal/health"
+	v1alpha1 "github.com/mekanik-sh/mekanik/api/v1alpha1"
+	"github.com/mekanik-sh/mekanik/internal/health"
 )
 
 var (

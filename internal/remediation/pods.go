@@ -12,7 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Deepak-du/mekanik/internal/health"
+	"github.com/mekanik-sh/mekanik/internal/health"
 )
 
 // DisruptionReason is the reason set on the DisruptionTarget condition of pods

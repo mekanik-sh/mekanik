@@ -22,8 +22,8 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	v1alpha1 "github.com/Deepak-du/mekanik/api/v1alpha1"
-	"github.com/Deepak-du/mekanik/internal/health"
+	v1alpha1 "github.com/mekanik-sh/mekanik/api/v1alpha1"
+	"github.com/mekanik-sh/mekanik/internal/health"
 )
 
 const (

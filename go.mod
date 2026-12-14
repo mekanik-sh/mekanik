@@ -1,4 +1,4 @@
-module github.com/Deepak-du/mekanik
+module github.com/mekanik-sh/mekanik
 
 go 1.26.0
 

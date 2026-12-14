@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-white.svg">
-    <img src="docs/logo.svg" alt="Mekanik" width="340">
-  </picture>
+  <img src="docs/banner.svg" alt="Mekanik" width="100%">
 </p>
 
 # Mekanik

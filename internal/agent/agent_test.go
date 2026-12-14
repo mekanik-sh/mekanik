@@ -284,7 +284,7 @@ func TestHandleActions(t *testing.T) {
 		return "reset ok", nil
 	}
 	ctx := context.Background()
-	for i := 0; i < 2; i++ { // the second pass must not run anything again
+	for range 2 { // the second pass must not run anything again
 		if err := rep.HandleActions(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -352,7 +352,7 @@ DCGM_FI_DEV_XID_ERRORS{gpu="0",UUID="GPU-aaa",modelName="A \"quoted\" name"} 0
 DCGM_FI_DEV_XID_ERRORS{gpu="1",UUID="GPU-bbb"} 79
 DCGM_FI_DEV_GPU_TEMP{gpu="0",UUID="GPU-aaa"} 55
 `
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, body) }))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, body) }))
 	defer srv.Close()
 	m := &checks.Metrics{CheckName: "dcgm", URL: srv.URL, Rules: []checks.MetricRule{
 		{Metric: "DCGM_FI_DEV_XID_ERRORS", Condition: "GPUXidError"},

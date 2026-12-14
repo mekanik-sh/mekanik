@@ -9,7 +9,7 @@ import (
 	"io"
 	"os"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -120,7 +120,7 @@ func (x *Xid) Run(ctx context.Context) ([]Result, error) {
 	x.mu.Unlock()
 
 	// Give the first open a moment so a missing log fails this cycle, not the next.
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		x.mu.Lock()
 		settled := x.opened || x.readErr != nil
 		x.mu.Unlock()
@@ -161,7 +161,7 @@ func (x *Xid) Run(ctx context.Context) ([]Result, error) {
 	for pci := range x.state.Active {
 		pcis = append(pcis, pci)
 	}
-	sort.Strings(pcis)
+	slices.Sort(pcis)
 	res := Result{Condition: ConditionGPUXidError, FaultyDevices: pcis}
 	var parts []string
 	var latest time.Time

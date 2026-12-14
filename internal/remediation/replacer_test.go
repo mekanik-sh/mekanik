@@ -40,7 +40,8 @@ func object(gvk schema.GroupVersionKind, namespace, name string, status map[stri
 func newClient(served []schema.GroupVersionKind, objs ...client.Object) client.Client {
 	scheme := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(scheme)
-	versions := []schema.GroupVersion{corev1.SchemeGroupVersion}
+	versions := make([]schema.GroupVersion, 0, 1+len(served))
+	versions = append(versions, corev1.SchemeGroupVersion)
 	for _, gvk := range served {
 		versions = append(versions, gvk.GroupVersion())
 	}

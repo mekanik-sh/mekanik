@@ -76,7 +76,7 @@ func (n *NvidiaSmi) Run(ctx context.Context) ([]Result, error) {
 // "failure". Lines it cannot read are skipped.
 func remappedRows(out string) map[string]string {
 	bad := map[string]string{}
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		f := strings.Split(line, ",")
 		if len(f) != 3 {
 			continue
@@ -108,7 +108,7 @@ func (n *NvidiaSmi) evaluate(out, remapped string) ([]Result, error) {
 	var devices []string
 	byPCI := map[string]string{}
 
-	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(out), "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}

@@ -16,7 +16,6 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/tools/events"
 	clocktesting "k8s.io/utils/clock/testing"
-	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -166,7 +165,7 @@ var _ = Describe("GPU health controllers", func() {
 		GinkgoHelper()
 		rem := remFor(node)
 		Expect(rem).NotTo(BeNil(), "no remediation for node %s", node)
-		for i := 0; i < n; i++ {
+		for range n {
 			_, err := rems.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Name: rem.Name}})
 			Expect(err).NotTo(HaveOccurred())
 		}
@@ -178,7 +177,7 @@ var _ = Describe("GPU health controllers", func() {
 			ObjectMeta: metav1.ObjectMeta{Name: pool + "-" + name, Namespace: "default", Labels: map[string]string{"app": pool + "-" + name}},
 			Spec: corev1.PodSpec{
 				NodeName:                      node,
-				TerminationGracePeriodSeconds: ptr.To(int64(0)),
+				TerminationGracePeriodSeconds: new(int64(0)),
 				Containers:                    []corev1.Container{{Name: "c", Image: "busybox"}},
 			},
 		}
@@ -254,7 +253,7 @@ var _ = Describe("GPU health controllers", func() {
 	})
 
 	It("holds a second remediation back when the disruption cap is reached", func() {
-		newPolicy(func(s *v1alpha1.RemediationPolicySpec) { s.MaxUnavailable = ptr.To(intstr.FromInt32(1)) })
+		newPolicy(func(s *v1alpha1.RemediationPolicySpec) { s.MaxUnavailable = new(intstr.FromInt32(1)) })
 		a, b := newNode("a"), newNode("b")
 		newNode("c")
 		failNode(a)
@@ -272,7 +271,7 @@ var _ = Describe("GPU health controllers", func() {
 	})
 
 	It("scales a percentage cap by the governed node count, rounding up", func() {
-		newPolicy(func(s *v1alpha1.RemediationPolicySpec) { s.MaxUnavailable = ptr.To(intstr.FromString("50%")) })
+		newPolicy(func(s *v1alpha1.RemediationPolicySpec) { s.MaxUnavailable = new(intstr.FromString("50%")) })
 		a, b, c := newNode("a"), newNode("b"), newNode("c")
 		failNode(a)
 		failNode(b)
@@ -285,7 +284,7 @@ var _ = Describe("GPU health controllers", func() {
 	It("changes nothing in dry-run mode and reports the plan in the policy status", func() {
 		policy := newPolicy(func(s *v1alpha1.RemediationPolicySpec) {
 			s.DryRun = true
-			s.MaxUnavailable = ptr.To(intstr.FromInt32(1))
+			s.MaxUnavailable = new(intstr.FromInt32(1))
 			s.Conditions[0].Actions = []v1alpha1.ActionType{v1alpha1.ActionKillPods, v1alpha1.ActionReplace}
 		})
 		a, b, c := newNode("a"), newNode("b"), newNode("c")
@@ -579,7 +578,7 @@ var _ = Describe("GPU health controllers", func() {
 		create(&policyv1.PodDisruptionBudget{
 			ObjectMeta: metav1.ObjectMeta{Name: pool, Namespace: "default"},
 			Spec: policyv1.PodDisruptionBudgetSpec{
-				MaxUnavailable: ptr.To(intstr.FromInt32(0)),
+				MaxUnavailable: new(intstr.FromInt32(0)),
 				Selector:       &metav1.LabelSelector{MatchLabels: pod.Labels},
 			},
 		})

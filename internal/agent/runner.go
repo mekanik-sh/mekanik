@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -53,11 +53,7 @@ func (r *Runner) RunOnce(ctx context.Context) Report {
 	all := make([][]checks.Result, len(r.Checks))
 	var wg sync.WaitGroup
 	for i, c := range r.Checks {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			all[i] = r.runCheck(ctx, c)
-		}()
+		wg.Go(func() { all[i] = r.runCheck(ctx, c) })
 	}
 	wg.Wait()
 
@@ -94,7 +90,7 @@ func (r *Runner) RunOnce(ctx context.Context) Report {
 		}
 		report.Results = append(report.Results, res)
 	}
-	sort.Slice(report.Results, func(i, j int) bool { return report.Results[i].Condition < report.Results[j].Condition })
+	slices.SortFunc(report.Results, func(a, b checks.Result) int { return strings.Compare(a.Condition, b.Condition) })
 	report.Devices = health.SplitList(health.JoinList(report.Devices))
 	report.Faulty = health.SplitList(health.JoinList(report.Faulty))
 	return report
@@ -200,8 +196,9 @@ func (r *Runner) runCheck(ctx context.Context, c TimedCheck) []checks.Result {
 }
 
 func failAll(c TimedCheck, reason, message string) []checks.Result {
-	var out []checks.Result
-	for _, cond := range c.Conditions() {
+	conds := c.Conditions()
+	out := make([]checks.Result, 0, len(conds))
+	for _, cond := range conds {
 		out = append(out, checks.Result{Condition: cond, Reason: reason, Message: message})
 	}
 	return out

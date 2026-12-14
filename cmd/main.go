@@ -198,7 +198,8 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "noderemediation")
 		os.Exit(1)
 	}
-	if err := (&controller.RemediationPolicyReconciler{Client: mgr.GetClient(), Clock: clk}).SetupWithManager(mgr); err != nil {
+	policies := &controller.RemediationPolicyReconciler{Client: mgr.GetClient(), Clock: clk}
+	if err := policies.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "remediationpolicy")
 		os.Exit(1)
 	}

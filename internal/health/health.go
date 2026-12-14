@@ -3,7 +3,7 @@
 package health
 
 import (
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -125,9 +125,7 @@ func Evaluate(node *corev1.Node, policy *v1alpha1.RemediationPolicy, now time.Ti
 			}
 		}
 	}
-	sort.SliceStable(eval.Problems, func(i, j int) bool {
-		return eval.Problems[i].Deadline.Before(eval.Problems[j].Deadline)
-	})
+	slices.SortStableFunc(eval.Problems, func(a, b Problem) int { return a.Deadline.Compare(b.Deadline) })
 	return eval
 }
 
@@ -148,7 +146,7 @@ func PolicyFor(policies []v1alpha1.RemediationPolicy, node *corev1.Node) *v1alph
 	for i := range policies {
 		sorted = append(sorted, &policies[i])
 	}
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
+	slices.SortFunc(sorted, func(a, b *v1alpha1.RemediationPolicy) int { return strings.Compare(a.Name, b.Name) })
 	for _, p := range sorted {
 		if Matches(p, node) {
 			return p
@@ -254,7 +252,7 @@ func HealthyCycles(node *corev1.Node) int {
 // SplitList parses a comma-separated annotation value.
 func SplitList(s string) []string {
 	var out []string
-	for _, part := range strings.Split(s, ",") {
+	for part := range strings.SplitSeq(s, ",") {
 		if part = strings.TrimSpace(part); part != "" {
 			out = append(out, part)
 		}
@@ -272,6 +270,6 @@ func JoinList(items []string) string {
 			out = append(out, it)
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return strings.Join(out, ",")
 }

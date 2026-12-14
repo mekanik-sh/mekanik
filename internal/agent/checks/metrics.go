@@ -60,7 +60,7 @@ func (m *Metrics) Run(ctx context.Context) ([]Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("scraping %s: HTTP %d", m.URL, resp.StatusCode)
 	}

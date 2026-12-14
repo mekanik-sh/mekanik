@@ -169,7 +169,7 @@ func (r *NodeRemediationReconciler) step(ctx context.Context, rem *v1alpha1.Node
 		if err != nil {
 			return ctrl.Result{}, err
 		}
-		if remaining > 0 && !(force && elapsed >= policy.Spec.DrainTimeout()+drainForceGrace) {
+		if remaining > 0 && (!force || elapsed < policy.Spec.DrainTimeout()+drainForceGrace) {
 			return ctrl.Result{RequeueAfter: drainPoll}, nil
 		}
 		if action == v1alpha1.ActionReboot {

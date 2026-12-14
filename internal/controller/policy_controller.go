@@ -3,7 +3,8 @@ package controller
 import (
 	"context"
 	"fmt"
-	"sort"
+	"slices"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -96,11 +97,11 @@ func (r *RemediationPolicyReconciler) plan(ctx context.Context, policy *v1alpha1
 			Due: !now.Before(worst.Deadline), Actions: worst.Rule.Ladder(),
 		})
 	}
-	sort.SliceStable(entries, func(i, j int) bool {
-		if !entries[i].RemediateAfter.Equal(&entries[j].RemediateAfter) {
-			return entries[i].RemediateAfter.Before(&entries[j].RemediateAfter)
+	slices.SortStableFunc(entries, func(a, b v1alpha1.PlannedRemediation) int {
+		if c := a.RemediateAfter.Compare(b.RemediateAfter.Time); c != 0 {
+			return c
 		}
-		return entries[i].Node < entries[j].Node
+		return strings.Compare(a.Node, b.Node)
 	})
 	maxUnavailable := intstr.FromInt32(1)
 	if policy.Spec.MaxUnavailable != nil {

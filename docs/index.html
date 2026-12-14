@@ -3,240 +3,203 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mekanik: GPU node health and repair for Kubernetes</title>
+<title>Mekanik: healthy GPU nodes for any Kubernetes cluster</title>
 <meta name="description" content="Mekanik is a Kubernetes operator that keeps unhealthy GPU nodes away from workloads, then repairs or replaces them.">
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #262B33;
-    --panel: #2E343E;
-    --line: #3A414C;
-    --text: #F2F4F7;
-    --muted: #A9B1BD;
-    --accent: #9AA3F0;
-    --ok: #7BD3A4;
-    --warn: #F0C36A;
+    --tint: #E2E6F8;      /* hero and nav */
+    --tint-deep: #D3D9F3; /* feature band */
+    --paper: #F7F8FD;     /* plain sections */
+    --ink: #262C4A;       /* text, buttons, footer */
+    --body: #4A5174;
+    --brand: #5C64AB;
+    --line: #C3CAE8;
   }
   * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
+  html { scroll-behavior: smooth; scroll-padding-top: 72px; }
   body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font: 400 17px/1.65 Poppins, system-ui, -apple-system, "Segoe UI", sans-serif;
+    margin: 0; background: var(--paper); color: var(--ink); overflow-x: hidden;
+    font: 400 17px/1.6 Poppins, system-ui, -apple-system, "Segoe UI", sans-serif;
     -webkit-font-smoothing: antialiased;
   }
-  a { color: inherit; }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 28px; }
+  a { color: var(--brand); }
   code, pre { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 0 28px; }
+  .center { text-align: center; }
 
-  header { border-bottom: 1px solid var(--line); }
-  header .wrap { display: flex; align-items: center; justify-content: space-between; height: 72px; }
-  header img { height: 34px; display: block; }
-  nav { display: flex; gap: 28px; font-size: 15px; }
-  nav a { text-decoration: none; color: var(--muted); }
-  nav a:hover { color: var(--text); }
-
-  .hero { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
-  .hero::before {
-    content: ""; position: absolute; inset: 0;
-    background: url(pattern.svg) center / 1600px auto; opacity: .55;
+  nav {
+    position: sticky; top: 0; z-index: 10; height: 64px; background: var(--tint);
+    border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; padding: 0 28px;
   }
-  .hero .wrap { position: relative; padding-top: 104px; padding-bottom: 112px; }
-  h1 { font-size: clamp(36px, 5.4vw, 60px); line-height: 1.12; font-weight: 600; margin: 0 0 22px; max-width: 15em; letter-spacing: -0.01em; }
-  .lead { font-size: 20px; color: var(--muted); max-width: 36em; margin: 0 0 36px; }
-  .cmd {
-    display: flex; align-items: center; gap: 14px; max-width: 860px;
-    background: #1D2127; border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px;
+  nav img { height: 30px; display: block; }
+  nav .links { display: flex; gap: 30px; font-size: 15px; font-weight: 600; }
+  nav .links a { color: var(--ink); text-decoration: none; }
+  nav .links a:hover { color: var(--brand); }
+
+  .hero {
+    background: var(--tint) url(pattern-light.svg) center / 1500px auto;
+    padding: 150px 28px 170px; text-align: center;
   }
-  .cmd code { flex: 1; font-size: 14.5px; white-space: nowrap; overflow-x: auto; color: #DDE2EA; }
-  .cmd code::before { content: "$ "; color: var(--muted); }
-  .cmd button {
-    font: 500 13px Poppins, sans-serif; color: var(--text); background: var(--line);
-    border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer;
+  .hero h1 { font-size: clamp(56px, 9vw, 104px); font-weight: 600; line-height: 1; margin: 0 0 28px; letter-spacing: -0.01em; }
+  .hero p { font-size: clamp(19px, 2.4vw, 26px); margin: 0 0 44px; color: var(--ink); }
+  .btn {
+    display: inline-block; background: var(--ink); color: #fff; text-decoration: none;
+    font-weight: 600; font-size: 17px; padding: 14px 64px; border-radius: 2px;
   }
-  .cmd button:hover { background: #46505D; }
-  .actions { margin-top: 26px; display: flex; gap: 14px; flex-wrap: wrap; }
-  .btn { text-decoration: none; font-weight: 500; font-size: 15px; padding: 12px 22px; border-radius: 8px; border: 1px solid var(--line); }
-  .btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
-  .btn:hover { border-color: var(--muted); }
-  .note { margin-top: 18px; font-size: 14px; color: var(--muted); }
+  .btn:hover { background: var(--brand); }
 
-  section { padding: 88px 0; border-bottom: 1px solid var(--line); }
-  h2 { font-size: 32px; font-weight: 600; margin: 0 0 12px; letter-spacing: -0.01em; }
-  .sub { color: var(--muted); max-width: 40em; margin: 0 0 44px; }
+  section { padding: 96px 0; }
+  h2 { font-size: clamp(26px, 3.4vw, 34px); font-weight: 600; line-height: 1.25; margin: 0 0 28px; }
+  .intro p { font-size: 20px; color: var(--body); max-width: 820px; margin: 0 auto; }
 
-  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-  .step { padding: 28px 24px 30px; border-right: 1px solid var(--line); background: var(--panel); }
-  .step:last-child { border-right: 0; }
-  .step .n { font: 500 13px "JetBrains Mono", monospace; color: var(--accent); }
-  .step h3 { font-size: 19px; font-weight: 600; margin: 10px 0 8px; }
-  .step p { margin: 0; font-size: 15px; color: var(--muted); line-height: 1.6; }
+  .features { background: var(--tint-deep); }
+  .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 56px; }
+  .cols > div { text-align: center; min-width: 0; }
+  .cols svg { width: 104px; height: 104px; color: var(--brand); margin-bottom: 22px; }
+  .cols h3 { font-size: 22px; font-weight: 600; line-height: 1.3; margin: 0 0 12px; }
+  .cols p { margin: 0; color: var(--body); font-size: 16.5px; }
 
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 36px 40px; }
-  .grid h3 { font-size: 18px; font-weight: 600; margin: 0 0 6px; }
-  .grid p { margin: 0; font-size: 15.5px; color: var(--muted); }
+  .how { background: var(--ink); color: #fff; }
+  .how h2 { font-size: clamp(30px, 4vw, 40px); margin-bottom: 48px; }
+  .how svg { width: 100%; max-width: 980px; height: auto; display: block; margin: 0 auto; }
+  .how p { max-width: 760px; margin: 48px auto 0; font-size: 18px; color: #D8DCF0; }
 
-  .split { display: grid; grid-template-columns: 1fr 1.15fr; gap: 56px; align-items: start; }
-  pre {
-    margin: 0; background: #1D2127; border: 1px solid var(--line); border-radius: 10px;
-    padding: 20px 22px; font-size: 13.5px; line-height: 1.7; overflow-x: auto; color: #DDE2EA;
+  .install pre {
+    text-align: left; max-width: 900px; margin: 0 auto 36px; overflow-x: auto;
+    background: #fff; border: 1px solid var(--line); border-radius: 6px;
+    padding: 22px 24px; font-size: 14px; line-height: 1.8; color: var(--ink);
   }
-  pre .k { color: var(--accent); } pre .c { color: #7C8594; } pre .g { color: var(--ok); } pre .w { color: var(--warn); }
-  ol.plain { padding-left: 20px; margin: 0; color: var(--muted); }
-  ol.plain li { margin-bottom: 14px; }
-  ol.plain strong { color: var(--text); font-weight: 500; }
+  .install pre .c { color: #8A90AE; }
+  .install p { color: var(--body); max-width: 760px; margin: 0 auto 36px; font-size: 18px; }
 
-  footer { padding: 40px 0 56px; color: var(--muted); font-size: 14px; }
-  footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+  footer { background: var(--ink); color: #D8DCF0; padding: 44px 28px; text-align: center; font-size: 15px; }
+  footer a { color: #fff; }
 
-  .step, .split > *, .grid > * { min-width: 0; }
-  body { overflow-x: hidden; }
-
-  @media (max-width: 560px) {
-    .steps { grid-template-columns: 1fr !important; }
-    .step { border-right: 0 !important; }
-    .step:last-child { border-bottom: 0; }
-    .lead { font-size: 18px; }
-    .wrap { padding: 0 20px; }
-  }
-  @media (max-width: 860px) {
-    nav a.hide { display: none; }
-    .steps { grid-template-columns: 1fr 1fr; }
-    .step { border-bottom: 1px solid var(--line); }
-    .step:nth-child(2n) { border-right: 0; }
-    .grid { grid-template-columns: 1fr; }
-    .split { grid-template-columns: 1fr; gap: 32px; }
-    .hero .wrap { padding-top: 64px; padding-bottom: 72px; }
-    section { padding: 64px 0; }
+  @media (max-width: 820px) {
+    .cols { grid-template-columns: 1fr; gap: 48px; }
+    .hero { padding: 96px 20px 110px; }
+    section { padding: 68px 0; }
+    nav .links a.hide { display: none; }
+    .btn { padding: 14px 44px; }
   }
 </style>
 </head>
 <body>
 
-<header>
-  <div class="wrap">
-    <a href="./"><img src="logo-white.svg" alt="Mekanik"></a>
-    <nav>
-      <a class="hide" href="#how">How it works</a>
-      <a class="hide" href="#dry-run">Dry run</a>
-      <a class="hide" href="#install">Install</a>
-      <a href="https://github.com/Deepak-du/mekanik">GitHub</a>
-    </nav>
+<nav>
+  <a href="./"><img src="logo.svg" alt="Mekanik"></a>
+  <div class="links">
+    <a class="hide" href="#how">How it works</a>
+    <a class="hide" href="#install">Install</a>
+    <a href="https://github.com/Deepak-du/mekanik#readme">Docs</a>
+    <a href="https://github.com/Deepak-du/mekanik">GitHub</a>
   </div>
-</header>
+</nav>
 
 <div class="hero">
-  <div class="wrap">
-    <h1>Bad GPU nodes, found and fixed before your jobs land on them.</h1>
-    <p class="lead">Mekanik is a Kubernetes operator. It checks every GPU node, keeps new work off the ones with problems, and repairs or replaces them, without tearing down the cluster to do it.</p>
-    <div class="cmd">
-      <code id="install-cmd">kubectl apply -f https://github.com/Deepak-du/mekanik/releases/latest/download/install.yaml</code>
-      <button type="button" data-copy="install-cmd">Copy</button>
-    </div>
-    <div class="actions">
-      <a class="btn primary" href="#install">Install</a>
-      <a class="btn" href="https://github.com/Deepak-du/mekanik#readme">Read the docs</a>
-    </div>
-    <p class="note">Works on any Kubernetes 1.32+ cluster. No dependency on a cloud, on Karpenter, or on one GPU vendor.</p>
-  </div>
+  <h1>Mekanik</h1>
+  <p>Healthy GPU Nodes for Any Kubernetes Cluster</p>
+  <a class="btn" href="#install">Get Started</a>
 </div>
 
-<section id="how">
+<section class="intro center">
   <div class="wrap">
-    <h2>How it works</h2>
-    <p class="sub">An agent on each node runs hardware checks every 30 seconds and writes the results as node conditions. The controller acts on those conditions in four stages.</p>
-    <div class="steps">
-      <div class="step"><div class="n">01</div><h3>Detect</h3><p>Fatal Xid errors, missing GPUs, memory errors, overheating, and degraded network links. A check that hangs or cannot run counts as a failure.</p></div>
-      <div class="step"><div class="n">02</div><h3>Hold</h3><p>The node is tainted so no new pods are scheduled on it. Jobs already running are left alone, in case the problem clears.</p></div>
-      <div class="step"><div class="n">03</div><h3>Repair</h3><p>If the problem outlasts its tolerance, Mekanik tries the cheap fixes in order: stop the GPU pods, reset the GPU, reboot the node.</p></div>
-      <div class="step"><div class="n">04</div><h3>Replace</h3><p>If nothing works, the node is drained and replaced, and the faulty GPU is recorded by its hardware ID so it cannot quietly rejoin.</p></div>
+    <h2>Mekanik keeps bad GPUs away from your jobs</h2>
+    <p>Mekanik checks every GPU node, holds new work off the ones with problems, and repairs or replaces them. It is built so that a training job lands on hardware that works, and so that fixing one node never takes the cluster down with it.</p>
+  </div>
+</section>
+
+<section class="features">
+  <div class="wrap cols">
+    <div>
+      <svg viewBox="0 0 104 104" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M52 8l36 13v27c0 24-15 40-36 48C31 88 16 72 16 48V21z"/><path d="M30 52h12l6-13 9 26 6-13h11"/></svg>
+      <h3>Catch failures before your jobs do</h3>
+      <p>An agent on each node checks for fatal Xid errors, missing GPUs, memory faults, overheating, and bad network links every 30 seconds. A check that cannot run counts as a failure.</p>
+    </div>
+    <div>
+      <svg viewBox="0 0 104 104" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M22 86l38-38"/><path d="M60 48a20 20 0 0 1-6-21 20 20 0 0 1 24-13L66 26l2 10 10 2 12-12a20 20 0 0 1-13 24 20 20 0 0 1-17-2z"/><circle cx="22" cy="86" r="4"/></svg>
+      <h3>Repair first, replace last</h3>
+      <p>Mekanik tries the cheap fixes in order: stop the GPU pods, reset the GPU, reboot the node. Only if those fail is the node drained and replaced.</p>
+    </div>
+    <div>
+      <svg viewBox="0 0 104 104" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 52s16-28 44-28 44 28 44 28-16 28-44 28S8 52 8 52z"/><circle cx="52" cy="52" r="13"/></svg>
+      <h3>See the plan before it acts</h3>
+      <p>In dry run Mekanik changes nothing and lists what it would do to each node. A disruption cap limits how many nodes are under repair at once.</p>
     </div>
   </div>
 </section>
 
-<section>
+<section class="how center" id="how">
   <div class="wrap">
-    <h2>Built to be safe on a real cluster</h2>
-    <p class="sub">A health system that overreacts is worse than none. These are the guards.</p>
-    <div class="grid">
-      <div><h3>Disruption cap</h3><p><code>maxUnavailable</code> limits how many nodes are under repair at once, so one bad check cannot empty the cluster.</p></div>
-      <div><h3>Startup validation</h3><p>New nodes stay tainted until they pass two full check cycles. A node with a quarantined GPU never gets released.</p></div>
-      <div><h3>Fails closed</h3><p>A node whose agent never reported, or stopped reporting, is treated as a problem, not as healthy.</p></div>
-      <div><h3>Per-condition tolerance</h3><p>One minute for a fatal Xid, fifteen for a thermal warning. You set how long each signal may persist and what to try.</p></div>
-      <div><h3>Any cluster</h3><p>Replace through Karpenter, Cluster API, by deleting the node, or just isolate it on bare metal.</p></div>
-      <div><h3>Your own checks</h3><p>Run any script as a check, or scrape a metrics endpoint. Other vendors' accelerators work the same way.</p></div>
-    </div>
+    <h2>How It Works</h2>
+    <svg viewBox="0 0 980 300" role="img" aria-label="A GPU node is checked by the agent. A bad condition makes the controller hold the node, then repair it, then replace it. A node that recovers is released.">
+      <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0l10 5-10 5z" fill="#fff"/></marker></defs>
+      <g font-family="Poppins, sans-serif" font-size="15" fill="#fff" text-anchor="middle">
+        <!-- GPU node -->
+        <g stroke="#F0A93B" stroke-width="5" fill="none" stroke-linecap="round">
+          <rect x="34" y="96" width="92" height="92" rx="10"/>
+          <path d="M56 84v12M80 84v12M104 84v12M56 188v12M80 188v12M104 188v12M22 118h12M22 142h12M22 166h12M126 118h12M126 142h12M126 166h12"/>
+        </g>
+        <g fill="#8E97E6"><circle cx="62" cy="126" r="9"/><circle cx="98" cy="126" r="9"/><circle cx="62" cy="160" r="9"/></g>
+        <circle cx="98" cy="160" r="9" fill="#E5604D"/>
+        <text x="80" y="232">GPU node</text>
+
+        <path d="M150 142h62" stroke="#fff" stroke-width="2.5" marker-end="url(#a)"/>
+        <!-- agent -->
+        <rect x="222" y="104" width="128" height="76" rx="38" fill="#5C64AB"/>
+        <text x="286" y="138" font-weight="600">Agent</text><text x="286" y="158" font-size="12.5">checks every 30s</text>
+        <text x="286" y="232">Node conditions</text>
+
+        <path d="M360 142h62" stroke="#fff" stroke-width="2.5" marker-end="url(#a)"/>
+        <!-- controller -->
+        <rect x="432" y="96" width="140" height="92" rx="12" fill="#5C64AB"/>
+        <text x="502" y="138" font-weight="600">Mekanik</text><text x="502" y="158" font-size="12.5">controller</text>
+        <text x="502" y="232">Policy and disruption cap</text>
+
+        <!-- ladder -->
+        <path d="M582 142h40M622 60v164M622 60h40M622 142h40M622 224h40" stroke="#fff" stroke-width="2.5" fill="none"/>
+        <path d="M642 60h18M642 142h18M642 224h18" stroke="#fff" stroke-width="2.5" marker-end="url(#a)"/>
+        <g font-weight="600">
+          <rect x="670" y="34" width="130" height="52" rx="8" fill="none" stroke="#fff" stroke-width="2.5"/><text x="735" y="65">1. Hold</text>
+          <rect x="670" y="116" width="130" height="52" rx="8" fill="none" stroke="#fff" stroke-width="2.5"/><text x="735" y="147">2. Repair</text>
+          <rect x="670" y="198" width="130" height="52" rx="8" fill="none" stroke="#fff" stroke-width="2.5"/><text x="735" y="229">3. Replace</text>
+        </g>
+        <g font-size="12.5" text-anchor="start" fill="#D8DCF0">
+          <text x="814" y="58">taint, no new pods</text><text x="814" y="74">running jobs stay</text>
+          <text x="814" y="140">stop pods, reset GPU,</text><text x="814" y="156">reboot</text>
+          <text x="814" y="222">drain, new node,</text><text x="814" y="238">quarantine the GPU</text>
+        </g>
+      </g>
+    </svg>
+    <p>The agent writes what it finds as node conditions. The controller holds a node as soon as a condition turns bad, waits out a tolerance you set per condition, then walks the repair steps. A node that recovers at any step is released.</p>
   </div>
 </section>
 
-<section id="dry-run">
-  <div class="wrap split">
-    <div>
-      <h2>See the plan first</h2>
-      <p class="sub" style="margin-bottom:24px">With <code>dryRun: true</code> Mekanik changes nothing. No taints, no evictions, no repairs. It only reports what it would do, node by node.</p>
-      <ol class="plain">
-        <li><strong>Install with the sample policy.</strong> It starts in dry run.</li>
-        <li><strong>Read the plan</strong> in the policy's status: which nodes, why, which actions, and which would wait for the disruption cap.</li>
-        <li><strong>Switch dry run off</strong> when the plan matches what you expect.</li>
-      </ol>
-    </div>
-<pre><span class="c"># kubectl get remediationpolicy gpu-nodes -o yaml</span>
-<span class="k">status</span>:
-  <span class="k">dryRunDue</span>: 2
-  <span class="k">dryRunPlan</span>:
-  - <span class="k">node</span>: gpu-node-7
-    <span class="k">condition</span>: GPUXidError
-    <span class="k">reason</span>: FatalXid
-    <span class="k">due</span>: <span class="g">true</span>
-    <span class="k">actions</span>: [KillPods, ResetGPU, Replace]
-  - <span class="k">node</span>: gpu-node-9
-    <span class="k">condition</span>: GPUXidError
-    <span class="k">due</span>: <span class="g">true</span>
-    <span class="k">blockedByCap</span>: <span class="w">true</span>
-    <span class="k">actions</span>: [KillPods, ResetGPU, Replace]</pre>
-  </div>
-</section>
-
-<section id="install">
-  <div class="wrap split">
-    <div>
-      <h2>Install</h2>
-      <p class="sub" style="margin-bottom:24px">Two commands. Nothing happens to any node until a policy exists, and the sample policy only observes.</p>
-      <ol class="plain">
-        <li><strong>Install the operator.</strong> CRDs, the controller, and the agent on nodes labelled <code>nvidia.com/gpu.present=true</code>.</li>
-        <li><strong>Add the sample policy.</strong></li>
-        <li><strong>Fit it to your cluster.</strong> Set the GPU count per node and how to reach <code>nvidia-smi</code> in the agent ConfigMap.</li>
-      </ol>
-    </div>
-<pre><span class="c"># 1. the operator</span>
+<section class="install center" id="install">
+  <div class="wrap">
+    <h2>Install in Two Commands</h2>
+    <p>Nothing happens to any node until a policy exists, and the sample policy starts in dry run.</p>
+<pre><span class="c"># the operator: CRDs, controller, and the agent on GPU nodes</span>
 kubectl apply -f https://github.com/Deepak-du/mekanik/releases/latest/download/install.yaml
 
-<span class="c"># 2. a policy, in dry run</span>
+<span class="c"># a sample policy, in dry run</span>
 kubectl apply -f https://github.com/Deepak-du/mekanik/releases/latest/download/policy.yaml
 
-<span class="c"># 3. see what it would do</span>
+<span class="c"># see what it would do</span>
 kubectl get remediationpolicies</pre>
+    <p>Works on Kubernetes 1.32 and newer, with Karpenter, Cluster API, or bare metal. Mekanik is open source; ideas and bug reports are welcome on GitHub.</p>
+    <a class="btn" href="https://github.com/Deepak-du/mekanik#readme">Read the Docs</a>
   </div>
 </section>
 
 <footer>
-  <div class="wrap">
-    <span>Mekanik. The design follows Netflix's published work on reliable GPU compute.</span>
-    <span><a href="https://github.com/Deepak-du/mekanik">GitHub</a> · <a href="https://github.com/Deepak-du/mekanik/releases">Releases</a></span>
-  </div>
+  Mekanik follows the design in Netflix's published work on reliable GPU compute. &nbsp;·&nbsp; <a href="https://github.com/Deepak-du/mekanik">GitHub</a>
 </footer>
 
-<script>
-  document.querySelectorAll('button[data-copy]').forEach(function (b) {
-    b.addEventListener('click', function () {
-      navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent).then(function () {
-        b.textContent = 'Copied';
-        setTimeout(function () { b.textContent = 'Copy'; }, 1500);
-      });
-    });
-  });
-</script>
 </body>
 </html>

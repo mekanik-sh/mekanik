@@ -276,3 +276,7 @@ with `dryRun: true` on a real cluster first.
 Job-level pieces of the Netflix design are outside a node operator's scope:
 checkpointing and elastic workers, slow-rank detection, MIG repartitioning,
 DRA-based placement, and the sched_ext scheduler.
+
+## License
+
+Mekanik is licensed under the [Apache License 2.0](LICENSE).

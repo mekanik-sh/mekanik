@@ -282,12 +282,68 @@ var _ = Describe("GPU health controllers", func() {
 		Expect(remFor(c)).To(BeNil())
 	})
 
-	It("only reports in dry-run mode", func() {
-		newPolicy(func(s *v1alpha1.RemediationPolicySpec) { s.DryRun = true })
+	It("changes nothing in dry-run mode and reports the plan in the policy status", func() {
+		policy := newPolicy(func(s *v1alpha1.RemediationPolicySpec) {
+			s.DryRun = true
+			s.MaxUnavailable = ptr.To(intstr.FromInt32(1))
+			s.Conditions[0].Actions = []v1alpha1.ActionType{v1alpha1.ActionKillPods, v1alpha1.ActionReplace}
+		})
+		a, b, c := newNode("a"), newNode("b"), newNode("c")
+		newNode("d")
+		pod := newPod("train", a, true)
+		setCondition(a, true)
+		setCondition(b, true)
+		clk.Step(6 * time.Minute) // a and b are past their toleration
+		setCondition(c, true)     // c has only just turned bad
+		for _, n := range []string{a, b, c} {
+			reconcileNode(n)
+			Expect(ownTaints(n)).To(BeEmpty(), "dry run must not taint")
+			Expect(getNode(n).Spec.Unschedulable).To(BeFalse())
+			Expect(remFor(n)).To(BeNil(), "dry run must not start a remediation")
+		}
+		Expect(podExists(pod)).To(BeTrue())
+
+		policies := &RemediationPolicyReconciler{Client: k8sClient, Clock: clk}
+		_, err := policies.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Name: policy.Name}})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
+		Expect(policy.Status.DryRunDue).To(Equal(int32(2)))
+		plan := policy.Status.DryRunPlan
+		Expect(plan).To(HaveLen(3))
+		Expect([]string{plan[0].Node, plan[1].Node, plan[2].Node}).To(Equal([]string{a, b, c}))
+		Expect(plan[0].Due).To(BeTrue())
+		Expect(plan[0].BlockedByCap).To(BeFalse())
+		Expect(plan[0].Actions).To(Equal([]v1alpha1.ActionType{v1alpha1.ActionKillPods, v1alpha1.ActionReplace}))
+		Expect(plan[1].Due).To(BeTrue())
+		Expect(plan[1].BlockedByCap).To(BeTrue(), "maxUnavailable: 1 would hold the second node back")
+		Expect(plan[2].Due).To(BeFalse())
+		Expect(plan[2].RemediateAfter.Time).To(BeTemporally("~", clk.Now().Add(5*time.Minute), time.Second))
+
+		// Turning dry run off makes the same plan real, and clears the report.
+		policy.Spec.DryRun = false
+		Expect(k8sClient.Update(ctx, policy)).To(Succeed())
+		reconcileNode(a)
+		Expect(ownTaints(a)).To(ContainElement(health.TaintProblem))
+		Expect(remFor(a)).NotTo(BeNil())
+		_, err = policies.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Name: policy.Name}})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
+		Expect(policy.Status.DryRunPlan).To(BeEmpty())
+		Expect(policy.Status.Remediating).To(Equal(int32(1)))
+	})
+
+	It("pauses a running remediation when the policy is switched to dry run", func() {
+		policy := newPolicy(nil)
 		name := newNode("a")
+		pod := newPod("web", name, false)
 		failNode(name)
-		Expect(remFor(name)).To(BeNil())
-		Expect(health.HasTaint(getNode(name), health.TaintProblem)).To(BeTrue())
+		Expect(stepRem(name, 1).Status.Phase).To(Equal(v1alpha1.PhaseRunning))
+
+		policy.Spec.DryRun = true
+		Expect(k8sClient.Update(ctx, policy)).To(Succeed())
+		stepRem(name, 5)
+		Expect(podExists(pod)).To(BeTrue(), "no drain while in dry run")
+		Expect(getNode(name).Spec.Unschedulable).To(BeFalse())
 	})
 
 	It("treats a stale heartbeat as a problem", func() {

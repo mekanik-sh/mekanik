@@ -30,6 +30,12 @@ spec:
     - jsonPath: .status.failed
       name: Failed
       type: integer
+    - jsonPath: .spec.dryRun
+      name: DryRun
+      type: boolean
+    - jsonPath: .status.dryRunDue
+      name: WouldRemediate
+      type: integer
     name: v1alpha1
     schema:
       openAPIV3Schema:
@@ -117,8 +123,10 @@ spec:
                     type: string
                 type: object
               dryRun:
-                description: dryRun still taints problem nodes but only reports the
-                  remediation it would start.
+                description: |-
+                  dryRun makes the operator change nothing: no taint is added or removed,
+                  no pod is touched and no remediation starts or continues. What it would
+                  do is reported in status.dryRunPlan and as events on the nodes.
                 type: boolean
               heartbeatTimeout:
                 description: |-
@@ -231,6 +239,68 @@ spec:
           status:
             description: status defines the observed state of RemediationPolicy
             properties:
+              dryRunDue:
+                description: dryRunDue is how many nodes would be under remediation
+                  right now. Only set in dry-run mode.
+                format: int32
+                type: integer
+              dryRunPlan:
+                description: |-
+                  dryRunPlan lists what would be done to each problem node, soonest first
+                  (at most 100 entries). Only set in dry-run mode.
+                items:
+                  description: |-
+                    PlannedRemediation is what the operator would do to one node, reported while
+                    the policy is in dry-run mode.
+                  properties:
+                    actions:
+                      description: actions is the ladder that would be walked, in
+                        order.
+                      items:
+                        description: ActionType is one rung of the remediation ladder.
+                        enum:
+                        - KillPods
+                        - ResetGPU
+                        - Reboot
+                        - Replace
+                        type: string
+                      type: array
+                    blockedByCap:
+                      description: blockedByCap is true when the remediation is due
+                        but maxUnavailable would hold it back.
+                      type: boolean
+                    condition:
+                      description: condition is the bad node condition.
+                      type: string
+                    due:
+                      description: 'due is true once the toleration has run out: remediation
+                        would be running now.'
+                      type: boolean
+                    node:
+                      description: node is the node concerned.
+                      type: string
+                    reason:
+                      description: reason is the condition's reason.
+                      type: string
+                    remediateAfter:
+                      description: remediateAfter is when the toleration runs out.
+                      format: date-time
+                      type: string
+                    since:
+                      description: since is when the condition turned bad. The node
+                        would be tainted from then.
+                      format: date-time
+                      type: string
+                  required:
+                  - actions
+                  - condition
+                  - due
+                  - node
+                  - remediateAfter
+                  - since
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
               failed:
                 description: failed is the number of nodes isolated after remediation.
                 format: int32

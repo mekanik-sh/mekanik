@@ -79,6 +79,11 @@ func (r *NodeRemediationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		return ctrl.Result{}, client.IgnoreNotFound(r.Delete(ctx, rem))
 	}
 
+	if policyErr == nil && policy.Spec.DryRun {
+		// Switched to dry run mid-remediation: hold where it is.
+		return ctrl.Result{RequeueAfter: time.Minute}, nil
+	}
+
 	orig := rem.DeepCopy()
 	result, err := r.step(ctx, rem, policy, policyErr != nil, now)
 	if !equality.Semantic.DeepEqual(orig.Status, rem.Status) {

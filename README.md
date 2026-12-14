@@ -65,8 +65,7 @@ Before deploying, edit two files for your cluster:
 - `config/agent/daemonset.yaml`: the `nodeSelector` that picks your accelerator nodes.
 - `config/agent/configmap.yaml`: the checks, and how to reach `nvidia-smi`.
 
-Start with `dryRun: true` in the policy. Problem nodes are still tainted, but
-remediation is only reported as an event.
+Start with `dryRun: true` in the policy; see [Dry run](#dry-run).
 
 To try it on a cluster without GPUs (kind, minikube), use `make deploy-e2e`.
 The agent then reports whatever `/var/lib/mekanik/fake.json` on each node says:
@@ -94,6 +93,52 @@ every field with comments. The main ones:
 | `startup` | Enables startup validation. | off |
 
 A node is governed by the first policy, by name, whose selector matches it.
+
+### Dry run
+
+With `dryRun: true` the operator changes nothing. It adds and removes no
+taints, touches no pods, and starts no remediation; one already running is
+paused. Instead it shows what it would do:
+
+```sh
+kubectl get remediationpolicies
+kubectl get remediationpolicy gpu-nodes -o jsonpath='{.status.dryRunPlan}' | jq
+```
+
+```json
+[
+  {
+    "node": "gpu-node-7",
+    "condition": "GPUXidError",
+    "reason": "FatalXid",
+    "since": "2026-12-14T09:00:00Z",
+    "remediateAfter": "2026-12-14T09:01:00Z",
+    "due": true,
+    "actions": ["KillPods", "ResetGPU", "Replace"]
+  },
+  {
+    "node": "gpu-node-9",
+    "condition": "GPUXidError",
+    "since": "2026-12-14T09:00:10Z",
+    "remediateAfter": "2026-12-14T09:01:10Z",
+    "due": true,
+    "blockedByCap": true,
+    "actions": ["KillPods", "ResetGPU", "Replace"]
+  }
+]
+```
+
+- `since`: when the condition turned bad; the node would be tainted from then.
+- `due`: the toleration has run out, so remediation would be running now.
+- `blockedByCap`: due, but `maxUnavailable` would make it wait.
+- The `WouldRemediate` column of `kubectl get remediationpolicies` counts the due nodes.
+
+The same information appears as `DryRun` events on each node
+(`kubectl describe node <name>`). When the plan looks right, set
+`dryRun: false` and the operator starts acting on it.
+
+Startup taints are not removed in dry run either, so do not combine dry run
+with nodes that register with the startup taint unless you intend them to wait.
 
 ### Replace strategies
 

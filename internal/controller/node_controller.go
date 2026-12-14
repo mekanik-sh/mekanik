@@ -29,7 +29,7 @@ import (
 const (
 	budgetRetry  = 30 * time.Second
 	startupRetry = 15 * time.Second
-	dryRunRetry  = time.Minute
+	dryRunRetry  = 10 * time.Minute
 )
 
 // NodeReconciler turns node conditions into taints and NodeRemediations, and
@@ -77,6 +77,9 @@ func (r *NodeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 
 	now := r.Clock.Now()
 	eval := health.Evaluate(node, policy, now)
+	if policy.Spec.DryRun {
+		return r.reconcileDryRun(node, policy, eval, now), nil
+	}
 	var result ctrl.Result
 
 	if key := health.StartupTaintKey(policy); key != "" && health.HasTaint(node, key) {
@@ -130,12 +133,6 @@ func (r *NodeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	if now.Before(worst.Deadline) {
 		return sooner(result, worst.Deadline.Sub(now)), nil
 	}
-	if policy.Spec.DryRun {
-		r.Recorder.Eventf(node, nil, corev1.EventTypeNormal, "DryRun", "Remediate",
-			"Would start remediation for %s with actions %v", worst.Rule.Type, worst.Rule.Ladder())
-		return sooner(result, dryRunRetry), nil
-	}
-
 	allowed, err := r.budgetAllows(ctx, policy)
 	if err != nil {
 		return ctrl.Result{}, err
@@ -177,6 +174,33 @@ func (r *NodeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 		"Condition %s outlasted its %s toleration; starting actions %v",
 		worst.Rule.Type, worst.Rule.Toleration(), worst.Rule.Ladder())
 	return result, nil
+}
+
+// reconcileDryRun changes nothing. It reports, as events on the node, what
+// would be done; the policy's status carries the same plan in one place.
+func (r *NodeReconciler) reconcileDryRun(node *corev1.Node, policy *v1alpha1.RemediationPolicy,
+	eval health.Evaluation, now time.Time) ctrl.Result {
+	if key := health.StartupTaintKey(policy); key != "" && health.HasTaint(node, key) && eval.AllPresent && len(eval.Problems) == 0 {
+		r.Recorder.Eventf(node, nil, corev1.EventTypeNormal, "DryRun", "RemoveStartupTaint",
+			"Dry run: would release the node once it has passed startup validation")
+	}
+	if len(eval.Problems) == 0 {
+		if health.HasTaint(node, health.TaintProblem) || health.HasTaint(node, health.TaintFailed) {
+			r.Recorder.Eventf(node, nil, corev1.EventTypeNormal, "DryRun", "Untaint",
+				"Dry run: would release the node once its conditions have settled")
+		}
+		return ctrl.Result{}
+	}
+	worst := eval.Problems[0]
+	if now.Before(worst.Deadline) {
+		r.Recorder.Eventf(node, nil, corev1.EventTypeNormal, "DryRun", "Taint",
+			"Dry run: would hold new pods off the node for %s (%s) and start remediation at %s",
+			worst.Rule.Type, worst.Reason, worst.Deadline.UTC().Format(time.RFC3339))
+		return ctrl.Result{RequeueAfter: atLeast(worst.Deadline.Sub(now))}
+	}
+	r.Recorder.Eventf(node, nil, corev1.EventTypeWarning, "DryRun", "Remediate",
+		"Dry run: would be remediating %s with actions %v", worst.Rule.Type, worst.Rule.Ladder())
+	return ctrl.Result{RequeueAfter: dryRunRetry}
 }
 
 // reconcileHealthy lifts the operator's holds from a node with no problem once it has settled.

@@ -38,5 +38,6 @@ spec:
   startup:
     taintKey: mekanik.sh/unvalidated
     requiredHealthyCycles: 2
-  # Set true to see what would be remediated without acting.
-  dryRun: false
+  # true: change nothing, and list what would be done in status.dryRunPlan.
+  # Start with true, check the plan, then switch to false.
+  dryRun: true

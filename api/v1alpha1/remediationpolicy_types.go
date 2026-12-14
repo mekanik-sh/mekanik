@@ -163,9 +163,34 @@ type RemediationPolicySpec struct {
 	// +optional
 	Startup *StartupSpec `json:"startup,omitempty"`
 
-	// dryRun still taints problem nodes but only reports the remediation it would start.
+	// dryRun makes the operator change nothing: no taint is added or removed,
+	// no pod is touched and no remediation starts or continues. What it would
+	// do is reported in status.dryRunPlan and as events on the nodes.
 	// +optional
 	DryRun bool `json:"dryRun,omitempty"`
+}
+
+// PlannedRemediation is what the operator would do to one node, reported while
+// the policy is in dry-run mode.
+type PlannedRemediation struct {
+	// node is the node concerned.
+	Node string `json:"node"`
+	// condition is the bad node condition.
+	Condition string `json:"condition"`
+	// reason is the condition's reason.
+	// +optional
+	Reason string `json:"reason,omitempty"`
+	// since is when the condition turned bad. The node would be tainted from then.
+	Since metav1.Time `json:"since"`
+	// remediateAfter is when the toleration runs out.
+	RemediateAfter metav1.Time `json:"remediateAfter"`
+	// due is true once the toleration has run out: remediation would be running now.
+	Due bool `json:"due"`
+	// blockedByCap is true when the remediation is due but maxUnavailable would hold it back.
+	// +optional
+	BlockedByCap bool `json:"blockedByCap,omitempty"`
+	// actions is the ladder that would be walked, in order.
+	Actions []ActionType `json:"actions"`
 }
 
 // RemediationPolicyStatus defines the observed state of RemediationPolicy.
@@ -182,6 +207,15 @@ type RemediationPolicyStatus struct {
 	Failed int32 `json:"failed"`
 	// unvalidated is the number of nodes still carrying the startup taint.
 	Unvalidated int32 `json:"unvalidated"`
+
+	// dryRunDue is how many nodes would be under remediation right now. Only set in dry-run mode.
+	// +optional
+	DryRunDue int32 `json:"dryRunDue,omitempty"`
+	// dryRunPlan lists what would be done to each problem node, soonest first
+	// (at most 100 entries). Only set in dry-run mode.
+	// +listType=atomic
+	// +optional
+	DryRunPlan []PlannedRemediation `json:"dryRunPlan,omitempty"`
 }
 
 // +kubebuilder:object:root=true
@@ -192,6 +226,8 @@ type RemediationPolicyStatus struct {
 // +kubebuilder:printcolumn:name="Problem",type=integer,JSONPath=".status.problem"
 // +kubebuilder:printcolumn:name="Remediating",type=integer,JSONPath=".status.remediating"
 // +kubebuilder:printcolumn:name="Failed",type=integer,JSONPath=".status.failed"
+// +kubebuilder:printcolumn:name="DryRun",type=boolean,JSONPath=".spec.dryRun"
+// +kubebuilder:printcolumn:name="WouldRemediate",type=integer,JSONPath=".status.dryRunDue"
 
 // RemediationPolicy is the Schema for the remediationpolicies API
 type RemediationPolicy struct {

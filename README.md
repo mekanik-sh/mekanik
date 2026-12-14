@@ -52,20 +52,43 @@ and set `startup.requiredHealthyCycles: 0`.
 
 ## Install
 
-Needs Go 1.26+, Docker, and kubectl pointed at the target cluster.
+Needs Kubernetes 1.32 or newer and kubectl pointed at the target cluster.
+
+```sh
+kubectl apply -f https://github.com/Deepak-du/mekanik/releases/latest/download/install.yaml
+```
+
+That installs the CRDs, the controller, and the agent (on nodes labelled
+`nvidia.com/gpu.present=true`) into the `mekanik-system` namespace. Nothing
+happens to any node until a policy exists. Add the sample one, which starts in
+dry run:
+
+```sh
+kubectl apply -f https://github.com/Deepak-du/mekanik/releases/latest/download/policy.yaml
+kubectl get remediationpolicies
+```
+
+Check what it would do (see [Dry run](#dry-run)), then set `dryRun: false`.
+
+To fit it to your cluster, download `install.yaml` and edit before applying:
+
+- the agent DaemonSet's `nodeSelector`, if your GPU nodes carry another label;
+- the `mekanik-agent-config` ConfigMap: the checks, `expectedCount`, and how
+  to reach `nvidia-smi`.
+
+To uninstall, `kubectl delete` the same two files, policy first.
+
+### Build it yourself
+
+Needs Go 1.26+ and Docker.
 
 ```sh
 make docker-build docker-push IMG=<registry>/mekanik:<tag> AGENT_IMG=<registry>/mekanik-agent:<tag>
 make deploy IMG=<registry>/mekanik:<tag> AGENT_IMG=<registry>/mekanik-agent:<tag>
-kubectl apply -f config/samples/mekanik_v1alpha1_remediationpolicy.yaml
 ```
 
-Before deploying, edit two files for your cluster:
-
-- `config/agent/daemonset.yaml`: the `nodeSelector` that picks your accelerator nodes.
-- `config/agent/configmap.yaml`: the checks, and how to reach `nvidia-smi`.
-
-Start with `dryRun: true` in the policy; see [Dry run](#dry-run).
+Maintainers: pushing a tag such as `v0.1.0` runs the release workflow, which
+publishes both images to `ghcr.io` and attaches `install.yaml` to the release.
 
 To try it on a cluster without GPUs (kind, minikube), use `make deploy-e2e`.
 The agent then reports whatever `/var/lib/mekanik/fake.json` on each node says:

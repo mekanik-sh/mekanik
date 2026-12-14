@@ -1,0 +1,189 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-white.svg">
+    <img src="docs/logo.svg" alt="Mekanik" width="340">
+  </picture>
+</p>
+
+# Mekanik
+
+Mekanik is the mechanic for your GPU nodes: a Kubernetes operator that keeps
+unhealthy GPU nodes away from workloads and repairs or replaces them
+automatically.
+
+It follows the design Netflix described in
+[Reliable GPU compute for large training & inference jobs](https://netflixtechblog.com/reliable-gpu-compute-for-large-training-inference-jobs-d62b03a96d7a)
+(October 2026), built as a standalone operator with no dependency on Karpenter,
+AWS or NVIDIA, so it runs on any cluster.
+
+## What it does
+
+1. **Detect.** A node agent runs hardware checks every 30 seconds and writes
+   the results as node conditions. Checks fail closed: an error, a timeout, a
+   hung tool or a missing dependency marks the node unhealthy.
+2. **Hold.** A bad condition first taints the node (`mekanik.sh/problem`,
+   `NoSchedule`). New pods stay away; running pods are left alone, because many
+   problems clear on their own.
+3. **Escalate.** If the condition outlasts its toleration window, the
+   controller walks a ladder of actions, cheapest first: kill the pods holding
+   the device, reset the GPU, reboot, then drain and replace. It stops as soon
+   as the condition clears.
+4. **Cap.** `maxUnavailable` limits how many nodes are under remediation at
+   once, so a bad check rollout cannot take down the cluster.
+5. **Validate new nodes.** Nodes that register with a startup taint are
+   released only after the checks have passed twice.
+6. **Remember bad devices.** GPUs blamed for a replacement are recorded by
+   hardware UUID. A node that shows up with a quarantined GPU is not released.
+
+## Components
+
+| Piece | What it is |
+|---|---|
+| `RemediationPolicy` | Your configuration: which nodes, which conditions, how long to tolerate each, which actions, the disruption cap. |
+| `NodeRemediation` | Created by the controller, one per incident. Records each action and its result. `kubectl get noderemediations`. |
+| `QuarantinedDevice` | One per device UUID that caused a replacement. Delete it to clear the quarantine. |
+| Manager (`cmd/main.go`) | The controllers. One Deployment. |
+| Agent (`cmd/agent`) | DaemonSet on accelerator nodes. Runs checks, writes conditions, carries out GPU reset and reboot. |
+
+The controllers act only on node conditions. You can use
+[node-problem-detector](https://github.com/kubernetes/node-problem-detector) or
+any other tool in place of the agent: list its condition types in the policy
+and set `startup.requiredHealthyCycles: 0`.
+
+## Install
+
+Needs Go 1.26+, Docker, and kubectl pointed at the target cluster.
+
+```sh
+make docker-build docker-push IMG=<registry>/mekanik:<tag> AGENT_IMG=<registry>/mekanik-agent:<tag>
+make deploy IMG=<registry>/mekanik:<tag> AGENT_IMG=<registry>/mekanik-agent:<tag>
+kubectl apply -f config/samples/mekanik_v1alpha1_remediationpolicy.yaml
+```
+
+Before deploying, edit two files for your cluster:
+
+- `config/agent/daemonset.yaml`: the `nodeSelector` that picks your accelerator nodes.
+- `config/agent/configmap.yaml`: the checks, and how to reach `nvidia-smi`.
+
+Start with `dryRun: true` in the policy. Problem nodes are still tainted, but
+remediation is only reported as an event.
+
+To try it on a cluster without GPUs (kind, minikube), use `make deploy-e2e`.
+The agent then reports whatever `/var/lib/mekanik/fake.json` on each node says:
+
+```sh
+docker exec <kind-node> sh -c 'echo "{\"GPUXidError\": {\"healthy\": false}}" > /var/lib/mekanik/fake.json'
+```
+
+## Policy
+
+See [the sample](config/samples/mekanik_v1alpha1_remediationpolicy.yaml) for
+every field with comments. The main ones:
+
+| Field | Meaning | Default |
+|---|---|---|
+| `conditions[].type` | Node condition to act on. Bad when status is `True` or `Unknown`. | |
+| `conditions[].tolerationDuration` | How long it may stay bad before remediation. Short for fatal errors, long for flaky signals. | `5m` |
+| `conditions[].actions` | Ordered ladder from `KillPods`, `ResetGPU`, `Reboot`, `Replace`. | `[Replace]` |
+| `maxUnavailable` | Cap on nodes under remediation or failed, count or percent (rounded up). | `1` |
+| `settleDuration` | How long all conditions must stay healthy before the node is trusted again. | `1m` |
+| `actionTimeout` | How long each action gets to clear the condition. | `10m` |
+| `heartbeatTimeout` | A condition not refreshed for this long counts as bad. | off |
+| `drain.timeout`, `drain.overridePDBs` | Evictions respect PodDisruptionBudgets for `timeout`, then pods are deleted directly. | `2m`, `true` |
+| `replace.strategy` | What `Replace` does after draining (below). | `None` |
+| `startup` | Enables startup validation. | off |
+
+A node is governed by the first policy, by name, whose selector matches it.
+
+### Replace strategies
+
+| Strategy | Effect | Use when |
+|---|---|---|
+| `None` | Node stays drained, cordoned and tainted `mekanik.sh/failed`. It is released automatically once its conditions heal. | Bare metal, or any cluster where a person repairs hardware. |
+| `DeleteNode` | Deletes the Node object. | Something else reaps machines whose Node is gone. On its own the kubelet simply re-registers. |
+| `Karpenter` | Deletes the node's `NodeClaim`; Karpenter terminates the instance and provisions a new one. | Karpenter clusters. |
+| `ClusterAPI` | Deletes the `Machine` named in the node's annotations. | Self-managed Cluster API clusters, where Machines live in the same cluster. With a separate management cluster, point a `MachineHealthCheck` at the node conditions instead. |
+
+### Startup validation
+
+New nodes must register with the startup taint; the controller cannot add it
+without a race against the scheduler.
+
+- kubelet: `--register-with-taints=mekanik.sh/unvalidated=true:NoSchedule`
+- Karpenter: `startupTaints` on the NodePool
+- Managed node groups: the node group's taint setting
+
+The taint is removed when every condition in the policy has been reported
+healthy, the agent has completed `requiredHealthyCycles` consecutive healthy
+cycles, and no device on the node is quarantined.
+
+### Retrying killed pods without blaming the application
+
+Pods the operator kills or force-drains get a `DisruptionTarget` condition
+with reason `MekanikRemediation`. A Job can retry them without counting the
+failure:
+
+```yaml
+podFailurePolicy:
+  rules:
+  - action: Ignore
+    onPodConditions:
+    - type: DisruptionTarget
+```
+
+## Agent checks
+
+Configured in the agent ConfigMap. Each check has a `timeout` (default 20s).
+
+| Type | Conditions written | What it looks at |
+|---|---|---|
+| `nvidia-smi` | `GPUMissing`, `GPUMemoryError`, `GPUThermal` | GPU count, unreadable devices, uncorrectable ECC errors, pending page retirement, temperature. |
+| `xid` | `GPUXidError` | Fatal Xid and SXid codes read from `/dev/kmsg`, so they are seen even when the driver tooling hangs. The fatal list is yours to tune, with per-model overrides. |
+| `network` | `NetworkAdapterDegraded` (configurable) | Count of interfaces up and RDMA ports active (EFA, InfiniBand, RoCE). |
+| `metrics` | per rule | Thresholds on a Prometheus endpoint such as dcgm-exporter. |
+| `exec` | configurable | Any command; exit 0 is healthy. Use this for other vendors' accelerators or site-specific tests. |
+| `fake` | configurable | Reads results from a JSON file. For tests. |
+
+GPU reset and reboot commands are also set in the ConfigMap. Reboot is
+disabled until you give it a command.
+
+## Observability
+
+Every transition is a Kubernetes event on the node. Prometheus metrics from
+the manager:
+
+- `mekanik_nodes{policy,state}`: nodes that are `healthy`, `problem`, `remediating`, `failed`, `unvalidated`. `healthy / sum` is the schedulable share.
+- `mekanik_remediations_total{policy,phase}`: finished remediations by outcome.
+- `mekanik_remediation_actions_total{action,result}`: which actions fail to clear problems.
+- `mekanik_remediation_duration_seconds{phase}`: time to recover or replace.
+
+`kubectl get remediationpolicies` shows the same counts per policy.
+
+## Development
+
+```sh
+make test        # unit and envtest suites
+make test-e2e    # builds images, creates a 4-node kind cluster, runs the full loop, deletes the cluster
+make run         # run the manager locally against the current kube context
+```
+
+`make test-e2e` uses its own kubeconfig (`bin/e2e-kubeconfig`), so your
+current kubectl context is not changed.
+
+## What is and is not verified
+
+Covered by automated tests: the controller logic (taint and release,
+toleration window, disruption cap, action ladder, drain with
+PodDisruptionBudgets, startup validation, quarantine), the agent's
+fail-closed runner, and each check against recorded output.
+
+Not yet run against real hardware: `nvidia-smi` and Xid checks on a live GPU
+node, the network check on EFA or InfiniBand, GPU reset, reboot, and the
+Karpenter and Cluster API replace strategies against real installations. Run
+with `dryRun: true` on a real cluster first.
+
+## Not included
+
+Job-level pieces of the Netflix design are outside a node operator's scope:
+checkpointing and elastic workers, slow-rank detection, MIG repartitioning,
+DRA-based placement, and the sched_ext scheduler.

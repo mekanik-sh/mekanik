@@ -1,0 +1,274 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: remediationpolicies.mekanik.sh
+spec:
+  group: mekanik.sh
+  names:
+    kind: RemediationPolicy
+    listKind: RemediationPolicyList
+    plural: remediationpolicies
+    singular: remediationpolicy
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.nodes
+      name: Nodes
+      type: integer
+    - jsonPath: .status.healthy
+      name: Healthy
+      type: integer
+    - jsonPath: .status.problem
+      name: Problem
+      type: integer
+    - jsonPath: .status.remediating
+      name: Remediating
+      type: integer
+    - jsonPath: .status.failed
+      name: Failed
+      type: integer
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: RemediationPolicy is the Schema for the remediationpolicies API
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of RemediationPolicy
+            properties:
+              actionTimeout:
+                default: 10m
+                description: actionTimeout is how long one action is given to clear
+                  the condition.
+                type: string
+              conditions:
+                description: conditions lists the node conditions to act on.
+                items:
+                  description: ConditionRule maps one node condition to how long it
+                    is tolerated and what is done about it.
+                  properties:
+                    actions:
+                      default:
+                      - Replace
+                      description: |-
+                        actions is the ordered ladder tried once the toleration expires. Each
+                        action is given actionTimeout to clear the condition before the next runs.
+                      items:
+                        description: ActionType is one rung of the remediation ladder.
+                        enum:
+                        - KillPods
+                        - ResetGPU
+                        - Reboot
+                        - Replace
+                        type: string
+                      minItems: 1
+                      type: array
+                    tolerationDuration:
+                      default: 5m
+                      description: |-
+                        tolerationDuration is how long the condition may stay bad before
+                        remediation starts. New pods are kept off the node for that whole time.
+                      type: string
+                    type:
+                      description: |-
+                        type is the node condition type, for example GPUXidError. The condition
+                        signals a problem when its status is True or Unknown.
+                      minLength: 1
+                      type: string
+                  required:
+                  - type
+                  type: object
+                minItems: 1
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              drain:
+                description: drain controls how pods are moved off a node.
+                properties:
+                  overridePDBs:
+                    default: true
+                    description: |-
+                      overridePDBs deletes the remaining pods directly once timeout has passed.
+                      When false the drain waits for evictions for as long as it takes.
+                    type: boolean
+                  timeout:
+                    default: 2m
+                    description: timeout is how long evictions may be blocked by PodDisruptionBudgets.
+                    type: string
+                type: object
+              dryRun:
+                description: dryRun still taints problem nodes but only reports the
+                  remediation it would start.
+                type: boolean
+              heartbeatTimeout:
+                description: |-
+                  heartbeatTimeout treats a condition whose heartbeat is older than this as
+                  a problem, so a dead check cannot hide a bad node. Unset disables it.
+                type: string
+              historyTTL:
+                default: 24h
+                description: historyTTL is how long finished NodeRemediations are
+                  kept.
+                type: string
+              maxUnavailable:
+                anyOf:
+                - type: integer
+                - type: string
+                default: 1
+                description: |-
+                  maxUnavailable caps how many governed nodes may be under remediation or
+                  failed at once, as a count or a percentage (rounded up).
+                x-kubernetes-int-or-string: true
+              nodeSelector:
+                description: nodeSelector selects the nodes this policy governs. Empty
+                  selects all nodes.
+                properties:
+                  matchExpressions:
+                    description: matchExpressions is a list of label selector requirements.
+                      The requirements are ANDed.
+                    items:
+                      description: |-
+                        A label selector requirement is a selector that contains values, a key, and an operator that
+                        relates the key and values.
+                      properties:
+                        key:
+                          description: key is the label key that the selector applies
+                            to.
+                          type: string
+                        operator:
+                          description: |-
+                            operator represents a key's relationship to a set of values.
+                            Valid operators are In, NotIn, Exists and DoesNotExist.
+                          type: string
+                        values:
+                          description: |-
+                            values is an array of string values. If the operator is In or NotIn,
+                            the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                            the values array must be empty. This array is replaced during a strategic
+                            merge patch.
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
+                      required:
+                      - key
+                      - operator
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  matchLabels:
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                      map is equivalent to an element of matchExpressions, whose key field is "key", the
+                      operator is "In", and the values array contains only "value". The requirements are ANDed.
+                    type: object
+                type: object
+                x-kubernetes-map-type: atomic
+              replace:
+                description: replace controls the Replace action.
+                properties:
+                  strategy:
+                    default: None
+                    description: strategy selects how the node is removed after it
+                      is drained.
+                    enum:
+                    - None
+                    - DeleteNode
+                    - Karpenter
+                    - ClusterAPI
+                    type: string
+                type: object
+              settleDuration:
+                default: 1m
+                description: |-
+                  settleDuration is how long every condition must stay healthy before the
+                  node is trusted again.
+                type: string
+              startup:
+                description: startup enables validation of new nodes before they take
+                  work.
+                properties:
+                  requiredHealthyCycles:
+                    default: 2
+                    description: |-
+                      requiredHealthyCycles is how many consecutive all-healthy check cycles
+                      the node agent must report. Set 0 when another tool writes the conditions.
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  taintKey:
+                    default: mekanik.sh/unvalidated
+                    description: |-
+                      taintKey is the taint new nodes register with. It is removed once the
+                      node has passed validation.
+                    type: string
+                type: object
+            required:
+            - conditions
+            type: object
+          status:
+            description: status defines the observed state of RemediationPolicy
+            properties:
+              failed:
+                description: failed is the number of nodes isolated after remediation.
+                format: int32
+                type: integer
+              healthy:
+                description: healthy is the number of governed nodes with no problem.
+                format: int32
+                type: integer
+              nodes:
+                description: nodes is the number of nodes the policy governs.
+                format: int32
+                type: integer
+              problem:
+                description: problem is the number of nodes tainted for a tolerated
+                  problem.
+                format: int32
+                type: integer
+              remediating:
+                description: remediating is the number of nodes with a running NodeRemediation.
+                format: int32
+                type: integer
+              unvalidated:
+                description: unvalidated is the number of nodes still carrying the
+                  startup taint.
+                format: int32
+                type: integer
+            required:
+            - failed
+            - healthy
+            - nodes
+            - problem
+            - remediating
+            - unvalidated
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

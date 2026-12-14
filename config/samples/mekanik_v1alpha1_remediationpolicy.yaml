@@ -1,0 +1,42 @@
+apiVersion: mekanik.sh/v1alpha1
+kind: RemediationPolicy
+metadata:
+  name: gpu-nodes
+spec:
+  # Nodes this policy governs.
+  nodeSelector:
+    matchLabels:
+      nvidia.com/gpu.present: "true"
+  conditions:
+  # Fast-fatal: act within a minute, try the cheap fixes before replacing.
+  - type: GPUXidError
+    tolerationDuration: 1m
+    actions: [KillPods, ResetGPU, Replace]
+  - type: GPUMissing
+    tolerationDuration: 2m
+    actions: [Replace]
+  - type: GPUMemoryError
+    tolerationDuration: 2m
+    actions: [KillPods, ResetGPU, Replace]
+  # Flaky signals get a longer window and may clear on their own.
+  - type: GPUThermal
+    tolerationDuration: 15m
+    actions: [KillPods, Replace]
+  # At most this many governed nodes are under remediation or failed at once.
+  maxUnavailable: 10%
+  settleDuration: 1m
+  actionTimeout: 10m
+  # A condition not refreshed for this long counts as bad (the agent died or hung).
+  heartbeatTimeout: 3m
+  drain:
+    timeout: 2m
+    overridePDBs: true
+  replace:
+    # None | DeleteNode | Karpenter | ClusterAPI
+    strategy: None
+  # New nodes must register with this taint; it is removed after two healthy check cycles.
+  startup:
+    taintKey: mekanik.sh/unvalidated
+    requiredHealthyCycles: 2
+  # Set true to see what would be remediated without acting.
+  dryRun: false

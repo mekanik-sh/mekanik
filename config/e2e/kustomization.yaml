@@ -1,0 +1,36 @@
+# Overlay for kind: no GPUs, so the agent runs everywhere with the fake check,
+# which reports whatever /var/lib/mekanik/fake.json on the node says.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../default
+patches:
+- target:
+    kind: DaemonSet
+    name: mekanik-agent
+  patch: |
+    - op: remove
+      path: /spec/template/spec/nodeSelector
+    - op: add
+      path: /spec/template/spec/containers/0/imagePullPolicy
+      value: IfNotPresent
+- target:
+    kind: Deployment
+    name: mekanik-controller-manager
+  patch: |
+    - op: add
+      path: /spec/template/spec/containers/0/imagePullPolicy
+      value: IfNotPresent
+- target:
+    kind: ConfigMap
+    name: mekanik-agent-config
+  patch: |
+    - op: replace
+      path: /data/agent.yaml
+      value: |
+        interval: 3s
+        checks:
+        - name: fake
+          type: fake
+          path: /var/lib/mekanik/fake.json
+          conditions: [GPUXidError, GPUMissing]

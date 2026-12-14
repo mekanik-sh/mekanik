@@ -1,0 +1,271 @@
+package checks
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func results(t *testing.T, c Check) map[string]Result {
+	t.Helper()
+	rs, err := c.Run(context.Background())
+	if err != nil {
+		t.Fatalf("%s: %v", c.Name(), err)
+	}
+	out := map[string]Result{}
+	for _, r := range rs {
+		out[r.Condition] = r
+	}
+	return out
+}
+
+func echo(lines ...string) []string {
+	return []string{"sh", "-c", "cat <<'EOT'\n" + strings.Join(lines, "\n") + "\nEOT\n: "}
+}
+
+func TestNvidiaSmi(t *testing.T) {
+	healthyLines := []string{
+		"0, GPU-aaa, 00000000:3B:00.0, NVIDIA A100-SXM4-80GB, 41, 0, No",
+		"1, GPU-bbb, 00000000:5E:00.0, NVIDIA A100-SXM4-80GB, 43, [N/A], [N/A]",
+	}
+	cases := []struct {
+		name     string
+		lines    []string
+		expected int
+		bad      map[string]string // condition -> reason
+		faulty   string
+	}{
+		{name: "healthy", lines: healthyLines, expected: 2},
+		{name: "one GPU short", lines: healthyLines[:1], expected: 2, bad: map[string]string{ConditionGPUMissing: "GPUCountLow"}},
+		{name: "no GPUs at all", lines: nil, bad: map[string]string{ConditionGPUMissing: "GPUCountLow"}},
+		{name: "too hot", lines: []string{healthyLines[0], "1, GPU-bbb, 00000000:5E:00.0, NVIDIA A100, 95, 0, No"},
+			expected: 2, bad: map[string]string{ConditionGPUThermal: "GPUTooHot"}, faulty: "GPU-bbb"},
+		{name: "uncorrectable ECC", lines: []string{"0, GPU-aaa, 00000000:3B:00.0, NVIDIA A100, 41, 3, No"},
+			bad: map[string]string{ConditionGPUMemoryError: "UncorrectableMemoryError"}, faulty: "GPU-aaa"},
+		{name: "page retirement pending", lines: []string{"0, GPU-aaa, 00000000:3B:00.0, Tesla V100, 41, 0, Yes"},
+			bad: map[string]string{ConditionGPUMemoryError: "UncorrectableMemoryError"}, faulty: "GPU-aaa"},
+		{name: "GPU the driver cannot read", lines: []string{healthyLines[0], "1, [Unknown Error], 00000000:5E:00.0, [Unknown Error], [Unknown Error], [Unknown Error], [Unknown Error]"},
+			expected: 2, bad: map[string]string{ConditionGPUMissing: "GPUUnreadable"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			n := &NvidiaSmi{CheckName: "gpu", Command: echo(tc.lines...), ExpectedCount: tc.expected, MaxTemperatureC: 90}
+			got := results(t, n)
+			for _, cond := range n.Conditions() {
+				res, ok := got[cond]
+				if !ok {
+					t.Fatalf("no result for %s", cond)
+				}
+				wantReason, wantBad := tc.bad[cond]
+				if res.Healthy == wantBad || (wantBad && res.Reason != wantReason) {
+					t.Errorf("%s: healthy=%v reason=%q, want bad=%v reason=%q (%s)", cond, res.Healthy, res.Reason, wantBad, wantReason, res.Message)
+				}
+				if wantBad && tc.faulty != "" && strings.Join(res.FaultyDevices, ",") != tc.faulty {
+					t.Errorf("%s: faulty=%v, want %s", cond, res.FaultyDevices, tc.faulty)
+				}
+			}
+		})
+	}
+
+	n := &NvidiaSmi{CheckName: "gpu", Command: echo(healthyLines...)}
+	results(t, n)
+	if got := n.UUIDForPCI("PCI:0000:5e:00"); got != "GPU-bbb" {
+		t.Errorf("UUIDForPCI = %q, want GPU-bbb", got)
+	}
+
+	// Fail closed: a missing binary, a failing binary and garbage output are all errors.
+	for name, cmd := range map[string][]string{
+		"missing binary": {"/nonexistent/nvidia-smi"},
+		"non-zero exit":  {"sh", "-c", "echo 'NVIDIA-SMI has failed because it could not communicate with the NVIDIA driver'; exit 9; :"},
+		"garbage output": echo("this is not csv"),
+	} {
+		_, err := (&NvidiaSmi{CheckName: "gpu", Command: cmd}).Run(context.Background())
+		if err == nil {
+			t.Errorf("%s: expected an error", name)
+		}
+		if name == "missing binary" && !errors.Is(err, ErrDependencyMissing) {
+			t.Errorf("missing binary: error %v is not ErrDependencyMissing", err)
+		}
+	}
+}
+
+func TestXid(t *testing.T) {
+	boot := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	now := boot.Add(time.Hour)
+	newCheck := func(families []XidFamily, model string) *Xid {
+		x := NewXid("xid", "unused", 2*time.Minute, nil, []int{13}, families, model)
+		x.BootTime = boot
+		x.Now = func() time.Time { return now }
+		x.started, x.opened = true, true // lines are fed directly
+		return x
+	}
+	// kmsg records: prio,seq,microseconds-since-boot,flags;message
+	at := func(d time.Duration, msg string) string {
+		return "4,100," + itoa(d.Microseconds()) + ",-;" + msg + "\n"
+	}
+	fatal := "NVRM: Xid (PCI:0000:3b:00): 79, pid='<unknown>', name=<unknown>, GPU has fallen off the bus."
+
+	x := newCheck(nil, "")
+	x.scan(strings.NewReader(
+		at(10*time.Second, "NVRM: Xid (PCI:0000:3b:00): 13, pid=1, Graphics Exception") + // ignored code
+			at(20*time.Second, "NVRM: Xid (PCI:0000:3b:00): 31, pid=1, MMU fault") + // not in the fatal set
+			at(30*time.Minute, fatal) + // fatal, but 30 minutes ago
+			at(40*time.Minute, "usb 1-1: new high-speed USB device")))
+	if r := results(t, x)[ConditionGPUXidError]; !r.Healthy {
+		t.Errorf("old, ignored and non-fatal codes must not fail the node: %+v", r)
+	}
+
+	x.scan(strings.NewReader(at(59*time.Minute+30*time.Second, fatal)))
+	r := results(t, x)[ConditionGPUXidError]
+	if r.Healthy || r.Reason != "FatalXid" || strings.Join(r.FaultyDevices, ",") != "PCI:0000:3b:00" {
+		t.Errorf("recent fatal Xid: %+v", r)
+	}
+	now = now.Add(3 * time.Minute)
+	if r := results(t, x)[ConditionGPUXidError]; !r.Healthy {
+		t.Errorf("the condition must clear once clearAfter has passed with no new fatal code: %+v", r)
+	}
+
+	// SXid from the NVSwitch driver, with a family override that makes its code fatal.
+	fams := []XidFamily{{Match: "h100", Fatal: []int{20034}, Ignore: []int{79}}}
+	sx := newCheck(fams, "NVIDIA-H100-80GB-HBM3")
+	sx.scan(strings.NewReader(
+		at(now.Sub(boot)-10*time.Second, fatal) + // ignored for this family
+			at(now.Sub(boot)-5*time.Second, "nvidia-nvswitch0: SXid (PCI:0000:c1:00.0): 20034, Fatal, Link 30 LTSSM Fault Up")))
+	if r := results(t, sx)[ConditionGPUXidError]; r.Healthy || r.Reason != "FatalSXid" {
+		t.Errorf("family override: %+v", r)
+	}
+	if r := results(t, newCheck(fams, "Tesla-V100"))[ConditionGPUXidError]; !r.Healthy {
+		t.Errorf("override must not apply to another model: %+v", r)
+	}
+
+	// Fail closed when the kernel log cannot be read.
+	missing := NewXid("xid", filepath.Join(t.TempDir(), "no-such-kmsg"), time.Minute, nil, nil, nil, "")
+	if _, err := missing.Run(context.Background()); err == nil {
+		t.Error("an unreadable kernel log must fail the check")
+	}
+
+	// A regular log file is followed without replaying old lines.
+	path := filepath.Join(t.TempDir(), "kern.log")
+	if err := os.WriteFile(path, []byte("boot noise\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	live := NewXid("xid", path, time.Minute, nil, nil, nil, "")
+	if r := results(t, live)[ConditionGPUXidError]; !r.Healthy {
+		t.Fatalf("clean log: %+v", r)
+	}
+	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	_, _ = f.WriteString(fatal + "\n")
+	_ = f.Close()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if r := results(t, live)[ConditionGPUXidError]; !r.Healthy {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a fatal Xid appended to the log was never noticed")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+func itoa(n int64) string {
+	if n == 0 {
+		return "0"
+	}
+	var b []byte
+	for ; n > 0; n /= 10 {
+		b = append([]byte{byte('0' + n%10)}, b...)
+	}
+	return string(b)
+}
+
+func TestNetwork(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, content string) {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("class/net/eth0/operstate", "up")
+	write("class/net/eth1/operstate", "up")
+	write("class/net/lo/operstate", "unknown")
+	for i, state := range []string{"4: ACTIVE", "4: ACTIVE", "4: ACTIVE", "1: DOWN"} {
+		write("class/infiniband/rdmap"+itoa(int64(i+1))+"/ports/1/state", state)
+	}
+
+	run := func(ifaces, ports int) Result {
+		n, err := NewNetwork("net", "", root, "eth*", ifaces, ports)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return results(t, n)[ConditionNetworkDegraded]
+	}
+	if r := run(2, 3); !r.Healthy {
+		t.Errorf("expected healthy: %+v", r)
+	}
+	if r := run(3, 0); r.Healthy {
+		t.Error("a missing interface must be unhealthy")
+	}
+	// The post's case: the adapter is present but fewer links are up than expected.
+	if r := run(0, 4); r.Healthy || !strings.Contains(r.Message, "3 of 4") {
+		t.Errorf("a down RDMA port must be unhealthy: %+v", r)
+	}
+	if _, err := NewNetwork("net", "", root, "", 0, 0); err == nil {
+		t.Error("a network check that expects nothing must be rejected")
+	}
+	gone, _ := NewNetwork("net", "", filepath.Join(root, "nope"), "eth*", 1, 0)
+	if _, err := gone.Run(context.Background()); !errors.Is(err, ErrDependencyMissing) {
+		t.Errorf("missing sysfs: err = %v, want ErrDependencyMissing", err)
+	}
+}
+
+func TestExecAndFake(t *testing.T) {
+	ok := &Exec{CheckName: "e", Condition: "Custom", Command: []string{"sh", "-c", "echo fine"}}
+	if r := results(t, ok)["Custom"]; !r.Healthy || r.Message != "fine" {
+		t.Errorf("exit 0: %+v", r)
+	}
+	bad := &Exec{CheckName: "e", Condition: "Custom", Command: []string{"sh", "-c", "echo broken; exit 3"}}
+	if r := results(t, bad)["Custom"]; r.Healthy || !strings.Contains(r.Message, "exit 3: broken") {
+		t.Errorf("exit 3: %+v", r)
+	}
+	if _, err := (&Exec{CheckName: "e", Condition: "Custom", Command: []string{"/no/such/tool"}}).Run(context.Background()); !errors.Is(err, ErrDependencyMissing) {
+		t.Errorf("missing tool: err = %v, want ErrDependencyMissing", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if _, err := (&Exec{CheckName: "e", Condition: "Custom", Command: []string{"sleep", "30"}}).Run(ctx); err == nil {
+		t.Error("a command killed by its timeout must be an error, not an unhealthy-but-ran result")
+	}
+
+	path := filepath.Join(t.TempDir(), "fake.json")
+	f := &Fake{CheckName: "f", Path: path, Owned: []string{"A", "B"}}
+	if got := results(t, f); !got["A"].Healthy || !got["B"].Healthy {
+		t.Errorf("no file: %+v", got)
+	}
+	_ = os.WriteFile(path, []byte(`{"A": {"healthy": false, "message": "injected", "faultyDevices": ["GPU-1"]}}`), 0o600)
+	if got := results(t, f); got["A"].Healthy || !got["B"].Healthy || got["A"].FaultyDevices[0] != "GPU-1" {
+		t.Errorf("with file: %+v", got)
+	}
+	_ = os.WriteFile(path, []byte(`{not json`), 0o600)
+	if _, err := f.Run(context.Background()); err == nil {
+		t.Error("a corrupt file must be an error")
+	}
+}
+
+func TestNormalizePCI(t *testing.T) {
+	for in, want := range map[string]string{
+		"PCI:0000:3b:00": "0000:3b:00", "00000000:3B:00.0": "0000:3b:00", "0000:c1:00.0": "0000:c1:00",
+	} {
+		if got := NormalizePCI(in); got != want {
+			t.Errorf("NormalizePCI(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

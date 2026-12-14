@@ -1,0 +1,17 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agent-role
+rules:
+- apiGroups: [""]
+  resources: ["nodes"]
+  verbs: ["get", "patch"]
+- apiGroups: [""]
+  resources: ["nodes/status"]
+  verbs: ["patch"]
+- apiGroups: ["mekanik.sh"]
+  resources: ["noderemediations"]
+  verbs: ["get", "list"]
+- apiGroups: ["mekanik.sh"]
+  resources: ["noderemediations/status"]
+  verbs: ["patch"]

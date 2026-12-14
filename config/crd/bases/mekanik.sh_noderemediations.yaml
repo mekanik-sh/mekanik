@@ -1,0 +1,209 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: noderemediations.mekanik.sh
+spec:
+  group: mekanik.sh
+  names:
+    kind: NodeRemediation
+    listKind: NodeRemediationList
+    plural: noderemediations
+    singular: noderemediation
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.nodeName
+      name: Node
+      type: string
+    - jsonPath: .spec.conditionType
+      name: Condition
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.actionIndex
+      name: Step
+      type: integer
+    - jsonPath: .status.actionState
+      name: State
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: NodeRemediation is the Schema for the noderemediations API
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of NodeRemediation
+            properties:
+              actions:
+                description: actions is the ladder to walk, copied from the policy
+                  when it started.
+                items:
+                  description: ActionType is one rung of the remediation ladder.
+                  enum:
+                  - KillPods
+                  - ResetGPU
+                  - Reboot
+                  - Replace
+                  type: string
+                minItems: 1
+                type: array
+              conditionType:
+                description: conditionType is the node condition that triggered it.
+                minLength: 1
+                type: string
+              nodeName:
+                description: nodeName is the node being remediated.
+                minLength: 1
+                type: string
+              policyName:
+                description: policyName is the RemediationPolicy that started this
+                  remediation.
+                minLength: 1
+                type: string
+            required:
+            - actions
+            - conditionType
+            - nodeName
+            - policyName
+            type: object
+          status:
+            description: status defines the observed state of NodeRemediation
+            properties:
+              actionIndex:
+                description: actionIndex is the position in spec.actions being worked
+                  on.
+                format: int32
+                type: integer
+              actionStartedAt:
+                description: actionStartedAt is when the current action started.
+                format: date-time
+                type: string
+              actionState:
+                description: actionState is where the current action stands.
+                type: string
+              agentResult:
+                description: agentResult is the node agent's report for an agent-run
+                  action.
+                properties:
+                  action:
+                    description: action is the action that ran.
+                    enum:
+                    - KillPods
+                    - ResetGPU
+                    - Reboot
+                    - Replace
+                    type: string
+                  actionIndex:
+                    description: actionIndex is the ladder position the result belongs
+                      to.
+                    format: int32
+                    type: integer
+                  completedAt:
+                    description: completedAt is when the agent finished, or for Reboot
+                      when it was triggered.
+                    format: date-time
+                    type: string
+                  message:
+                    description: message carries command output or the error.
+                    type: string
+                  succeeded:
+                    description: succeeded reports whether the action's command succeeded.
+                    type: boolean
+                required:
+                - action
+                - actionIndex
+                - completedAt
+                - succeeded
+                type: object
+              completionTime:
+                description: completionTime is when it reached a final phase.
+                format: date-time
+                type: string
+              drainStartedAt:
+                description: drainStartedAt is when the current drain started.
+                format: date-time
+                type: string
+              history:
+                description: history lists finished actions in order.
+                items:
+                  description: ActionRecord is one finished rung of the ladder.
+                  properties:
+                    action:
+                      description: action is the action that ran.
+                      enum:
+                      - KillPods
+                      - ResetGPU
+                      - Reboot
+                      - Replace
+                      type: string
+                    finishedAt:
+                      description: finishedAt is when it was judged.
+                      format: date-time
+                      type: string
+                    message:
+                      description: message gives detail.
+                      type: string
+                    result:
+                      description: result is a short machine-readable outcome.
+                      type: string
+                    startedAt:
+                      description: startedAt is when it started.
+                      format: date-time
+                      type: string
+                  required:
+                  - action
+                  - finishedAt
+                  - result
+                  - startedAt
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
+              message:
+                description: message explains the current phase.
+                type: string
+              phase:
+                description: phase is the overall state.
+                type: string
+              quarantinedDevices:
+                description: quarantinedDevices lists device UUIDs quarantined by
+                  this remediation.
+                items:
+                  type: string
+                type: array
+                x-kubernetes-list-type: atomic
+              startTime:
+                description: startTime is when the remediation started.
+                format: date-time
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

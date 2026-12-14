@@ -1,0 +1,55 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agent-config
+  namespace: system
+data:
+  agent.yaml: |
+    # Check cycle. Every check fails closed: an error, a timeout or a missing
+    # tool marks its conditions unhealthy.
+    interval: 30s
+    checks:
+    # GPU presence, uncorrectable memory errors and temperature.
+    # Writes GPUMissing, GPUMemoryError, GPUThermal.
+    - name: gpu
+      type: nvidia-smi
+      timeout: 20s
+      # Runs the host's nvidia-smi. With the NVIDIA GPU Operator's
+      # containerised driver use:
+      #   ["chroot", "/host/run/nvidia/driver", "nvidia-smi"] and mount the host root at /host.
+      command: ["nsenter", "-t", "1", "-m", "--", "nvidia-smi"]
+      # expectedCount: 8        # GPUs each node must have; unset means at least one
+      maxTemperatureC: 90
+    # Fatal Xid/SXid codes read straight from the kernel log. Writes GPUXidError.
+    - name: xid
+      type: xid
+      path: /dev/kmsg
+      clearAfter: 2m
+      # fatal: [48, 62, 64, 74, 79, 95, 119, 120]   # the default; tune for your fleet
+      # ignore: []
+      # families:
+      # - match: "H100"         # substring of the node's nvidia.com/gpu.product label
+      #   fatal: []
+      #   ignore: []
+    # High-speed network links. Writes NetworkAdapterDegraded.
+    # - name: fabric
+    #   type: network
+    #   expectedRDMAPorts: 4    # ACTIVE ports under /sys/class/infiniband (EFA, InfiniBand, RoCE)
+    #   interfaceGlob: "eth*"
+    #   expectedInterfaces: 1
+    # Thresholds on a Prometheus endpoint such as dcgm-exporter.
+    # - name: dcgm
+    #   type: metrics
+    #   url: http://127.0.0.1:9400/metrics
+    #   rules:
+    #   - {metric: DCGM_FI_DEV_ROW_REMAP_FAILURE, condition: GPUMemoryError, max: 0}
+    # Any command: exit 0 is healthy.
+    # - name: site-check
+    #   type: exec
+    #   condition: SiteCheckFailed
+    #   command: ["/host/usr/local/bin/my-check"]
+    actions:
+      timeout: 2m
+      resetGPU: ["nsenter", "-t", "1", "-m", "--", "nvidia-smi", "--gpu-reset"]
+      # Reboot is off until a command is set:
+      # reboot: ["nsenter", "-t", "1", "-m", "-u", "-i", "-n", "-p", "--", "systemctl", "reboot"]

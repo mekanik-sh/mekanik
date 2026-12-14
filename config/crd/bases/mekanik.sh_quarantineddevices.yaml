@@ -1,0 +1,92 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: quarantineddevices.mekanik.sh
+spec:
+  group: mekanik.sh
+  names:
+    kind: QuarantinedDevice
+    listKind: QuarantinedDeviceList
+    plural: quarantineddevices
+    singular: quarantineddevice
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.uuid
+      name: UUID
+      type: string
+    - jsonPath: .status.failures
+      name: Failures
+      type: integer
+    - jsonPath: .status.lastNode
+      name: Last node
+      type: string
+    - jsonPath: .status.lastSeen
+      name: Last seen
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: QuarantinedDevice is the Schema for the quarantineddevices API
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of QuarantinedDevice
+            properties:
+              reason:
+                description: reason says why the device is quarantined.
+                type: string
+              uuid:
+                description: |-
+                  uuid is the device's immutable hardware identifier, for example an
+                  NVIDIA GPU UUID. It stays with the device across reboots and relaunches.
+                minLength: 1
+                type: string
+            required:
+            - uuid
+            type: object
+          status:
+            description: status defines the observed state of QuarantinedDevice
+            properties:
+              failures:
+                description: failures counts the remediations that named this device.
+                format: int32
+                type: integer
+              lastCondition:
+                description: lastCondition is the condition type of the last failure.
+                type: string
+              lastNode:
+                description: lastNode is the node the device was last seen failing
+                  on.
+                type: string
+              lastSeen:
+                description: lastSeen is when the device last failed.
+                format: date-time
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

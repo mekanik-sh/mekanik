@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: agent
+  namespace: system
+  labels:
+    app.kubernetes.io/name: mekanik
+    app.kubernetes.io/component: agent
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mekanik
+      app.kubernetes.io/component: agent
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 10%
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mekanik
+        app.kubernetes.io/component: agent
+    spec:
+      serviceAccountName: agent
+      # Run only where there are GPUs. This label comes from NVIDIA GPU feature
+      # discovery; change it to whatever marks your accelerator nodes.
+      nodeSelector:
+        nvidia.com/gpu.present: "true"
+      # The agent must keep running on tainted, cordoned and unvalidated nodes.
+      tolerations:
+      - operator: Exists
+      priorityClassName: system-node-critical
+      # Host PID namespace for nsenter, host network so /sys/class/net shows the host's links.
+      hostPID: true
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 10
+      containers:
+      - name: agent
+        image: agent:latest
+        args:
+        - --config=/etc/mekanik/agent.yaml
+        env:
+        - name: NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        securityContext:
+          # Needed to read /dev/kmsg, enter host namespaces, reset GPUs and reboot.
+          privileged: true
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 128Mi
+        volumeMounts:
+        - name: config
+          mountPath: /etc/mekanik
+        - name: state
+          mountPath: /var/lib/mekanik
+      volumes:
+      - name: config
+        configMap:
+          name: agent-config
+      - name: state
+        hostPath:
+          path: /var/lib/mekanik
+          type: DirectoryOrCreate

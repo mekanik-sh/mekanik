@@ -128,30 +128,27 @@ paused. Instead it shows what it would do:
 
 ```sh
 kubectl get remediationpolicies
-kubectl get remediationpolicy gpu-nodes -o jsonpath='{.status.dryRunPlan}' | jq
+kubectl get remediationpolicy gpu-nodes -o yaml
 ```
 
-```json
-[
-  {
-    "node": "gpu-node-7",
-    "condition": "GPUXidError",
-    "reason": "FatalXid",
-    "since": "2026-12-14T09:00:00Z",
-    "remediateAfter": "2026-12-14T09:01:00Z",
-    "due": true,
-    "actions": ["KillPods", "ResetGPU", "Replace"]
-  },
-  {
-    "node": "gpu-node-9",
-    "condition": "GPUXidError",
-    "since": "2026-12-14T09:00:10Z",
-    "remediateAfter": "2026-12-14T09:01:10Z",
-    "due": true,
-    "blockedByCap": true,
-    "actions": ["KillPods", "ResetGPU", "Replace"]
-  }
-]
+```yaml
+status:
+  dryRunDue: 2
+  dryRunPlan:
+  - node: gpu-node-7
+    condition: GPUXidError
+    reason: FatalXid
+    since: "2026-12-14T09:00:00Z"
+    remediateAfter: "2026-12-14T09:01:00Z"
+    due: true
+    actions: [KillPods, ResetGPU, Replace]
+  - node: gpu-node-9
+    condition: GPUXidError
+    since: "2026-12-14T09:00:10Z"
+    remediateAfter: "2026-12-14T09:01:10Z"
+    due: true
+    blockedByCap: true
+    actions: [KillPods, ResetGPU, Replace]
 ```
 
 - `since`: when the condition turned bad; the node would be tainted from then.

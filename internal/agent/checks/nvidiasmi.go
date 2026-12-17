@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +16,17 @@ const nvidiaSmiQuery = "index,uuid,pci.bus_id,name,temperature.gpu," +
 // Page retirement (retired_pages.*) only exists up to the V100 generation.
 // A100, H100 and later repair memory by row remapping, reported by this query.
 const nvidiaSmiRemapQuery = "gpu_uuid,remapped_rows.pending,remapped_rows.failure"
+
+// Signs of a GPU that works but slowly: a PCIe link with fewer lanes than the
+// card supports, and the driver slowing the clocks for a hardware reason.
+// Link speed is left out on purpose: an idle GPU drops it to save power.
+// Drivers before 550 know the slowdown fields as clocks_throttle_reasons.
+var nvidiaSmiDegradedQueries = []string{
+	"uuid,pcie.link.width.current,pcie.link.width.max,clocks_event_reasons.hw_slowdown," +
+		"clocks_event_reasons.hw_thermal_slowdown,clocks_event_reasons.hw_power_brake_slowdown",
+	"uuid,pcie.link.width.current,pcie.link.width.max,clocks_throttle_reasons.hw_slowdown," +
+		"clocks_throttle_reasons.hw_thermal_slowdown,clocks_throttle_reasons.hw_power_brake_slowdown",
+}
 
 // NvidiaSmi checks GPU presence, uncorrectable memory errors and temperature
 // by querying nvidia-smi.
@@ -38,7 +50,7 @@ type NvidiaSmi struct {
 func (n *NvidiaSmi) Name() string { return n.CheckName }
 
 func (n *NvidiaSmi) Conditions() []string {
-	return []string{ConditionGPUMissing, ConditionGPUMemoryError, ConditionGPUThermal}
+	return []string{ConditionGPUMissing, ConditionGPUMemoryError, ConditionGPUThermal, ConditionGPUDegraded}
 }
 
 func (n *NvidiaSmi) Devices() []string {
@@ -69,7 +81,61 @@ func (n *NvidiaSmi) Run(ctx context.Context) ([]Result, error) {
 	if err != nil {
 		remapped = ""
 	}
-	return n.evaluate(out, remapped)
+	// The same holds for the slow-GPU fields on drivers that lack them.
+	degraded := ""
+	for _, query := range nvidiaSmiDegradedQueries {
+		argv := append(append([]string{}, n.Command...), "--query-gpu="+query, "--format=csv,noheader,nounits")
+		degraded, err = runCommand(ctx, argv)
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("nvidia-smi --query-gpu=%s: %w", firstLine(query), ctx.Err())
+		}
+		if err == nil {
+			break
+		}
+		degraded = ""
+	}
+	return n.evaluate(out, remapped, degraded)
+}
+
+// degradedGPUs reads the slow-GPU query. It returns why each affected GPU is
+// slow, and whether the driver reported link width and slowdown at all.
+func degradedGPUs(out string) (bad map[string]string, linkSeen, slowdownSeen bool) {
+	bad = map[string]string{}
+	for line := range strings.SplitSeq(out, "\n") {
+		f := strings.Split(line, ",")
+		if len(f) != 6 {
+			continue
+		}
+		for i := range f {
+			f[i] = strings.TrimSpace(f[i])
+		}
+		uuid := f[0]
+		if !strings.HasPrefix(uuid, "GPU-") {
+			continue
+		}
+		var why []string
+		current, okCurrent := number(f[1])
+		maximum, okMax := number(f[2])
+		if okCurrent && okMax {
+			linkSeen = true
+			if current < maximum {
+				why = append(why, fmt.Sprintf("PCIe link is x%.0f, the card supports x%.0f", current, maximum))
+			}
+		}
+		for i, name := range []string{"hardware slowdown", "hardware thermal slowdown", "power brake slowdown"} {
+			switch strings.ToLower(f[3+i]) {
+			case "active":
+				slowdownSeen = true
+				why = append(why, name+" is active")
+			case "not active":
+				slowdownSeen = true
+			}
+		}
+		if len(why) > 0 {
+			bad[uuid] = strings.Join(why, "; ")
+		}
+	}
+	return bad, linkSeen, slowdownSeen
 }
 
 // remappedRows parses the row remapping query into UUID -> "pending" or
@@ -100,7 +166,7 @@ func isYes(s string) bool {
 	return s == "yes" || s == "1"
 }
 
-func (n *NvidiaSmi) evaluate(out, remapped string) ([]Result, error) {
+func (n *NvidiaSmi) evaluate(out, remapped, degradedOut string) ([]Result, error) {
 	remap := remappedRows(remapped)
 	missing := healthy(ConditionGPUMissing, "")
 	memory := healthy(ConditionGPUMemoryError, "")
@@ -169,10 +235,81 @@ func (n *NvidiaSmi) evaluate(out, remapped string) ([]Result, error) {
 		missing.Message = fmt.Sprintf("%d GPU(s) present", len(devices))
 	}
 
+	if memory.Healthy {
+		memory.Message = memoryCoverage(out, remapped)
+	}
+	if thermal.Healthy {
+		thermal.Message = "no temperature limit is set"
+		if n.MaxTemperatureC > 0 {
+			thermal.Message = fmt.Sprintf("every GPU is below %dC", n.MaxTemperatureC)
+		}
+	}
+	degraded := degradedResult(devices, degradedOut)
+
 	n.mu.Lock()
 	n.devices, n.byPCI = devices, byPCI
 	n.mu.Unlock()
-	return []Result{missing, memory, thermal}, nil
+	return []Result{missing, memory, thermal, degraded}, nil
+}
+
+// memoryCoverage says which memory-error signals the GPUs reported. A healthy
+// result says what it rests on, so "healthy" is never read as "checked" when
+// the GPU reports nothing to check.
+func memoryCoverage(out, remapped string) string {
+	eccSeen, retireSeen := false, false
+	for line := range strings.SplitSeq(out, "\n") {
+		f := strings.Split(line, ",")
+		if len(f) != 7 {
+			continue
+		}
+		if _, ok := number(strings.TrimSpace(f[5])); ok {
+			eccSeen = true
+		}
+		if v := strings.ToLower(strings.TrimSpace(f[6])); v == "yes" || v == "no" {
+			retireSeen = true
+		}
+	}
+	return covered(map[string]bool{
+		"ECC errors": eccSeen, "page retirement": retireSeen, "row remapping": strings.Contains(remapped, "GPU-")})
+}
+
+// degradedResult turns the slow-GPU query into the GPUDegraded result.
+func degradedResult(devices []string, out string) Result {
+	slow, linkSeen, slowdownSeen := degradedGPUs(out)
+	res := healthy(ConditionGPUDegraded, covered(map[string]bool{
+		"PCIe link width": linkSeen, "hardware slowdown": slowdownSeen}))
+	var parts []string
+	for _, uuid := range devices {
+		if why := slow[uuid]; why != "" {
+			parts = append(parts, "GPU "+uuid+": "+why)
+			res.FaultyDevices = append(res.FaultyDevices, uuid)
+		}
+	}
+	if len(parts) > 0 {
+		res.Healthy, res.Reason, res.Message = false, "GPURunningSlow", strings.Join(parts, ". ")
+	}
+	return res
+}
+
+// covered words which signals the GPUs reported and which they did not.
+func covered(signals map[string]bool) string {
+	var seen, absent []string
+	for name, ok := range signals {
+		if ok {
+			seen = append(seen, name)
+		} else {
+			absent = append(absent, name)
+		}
+	}
+	slices.Sort(seen)
+	slices.Sort(absent)
+	switch {
+	case len(seen) == 0:
+		return "not checked: the GPUs do not report " + strings.Join(absent, ", ")
+	case len(absent) == 0:
+		return "checked " + strings.Join(seen, ", ")
+	}
+	return "checked " + strings.Join(seen, ", ") + "; not reported by the GPUs: " + strings.Join(absent, ", ")
 }
 
 // seenCount returns the most GPUs this node has shown, counting now, and

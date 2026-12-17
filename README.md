@@ -92,11 +92,13 @@ every field with comments. The main ones:
 | `conditions[].type` | Node condition to act on. Bad when status is `True` or `Unknown`. | |
 | `conditions[].tolerationDuration` | How long it may stay bad before remediation. Short for fatal errors, long for flaky signals. | `5m` |
 | `conditions[].actions` | Ordered ladder from `KillPods`, `ResetGPU`, `Reboot`, `Replace`. | `[Replace]` |
+| `conditions[].flapThreshold`, `flapWindow` | Turning bad this many times within the window counts as bad since the first time. | off, `1h` |
 | `maxUnavailable` | Cap on nodes under remediation or failed, count or percent (rounded up). | `1` |
 | `settleDuration` | How long all conditions must stay healthy before the node is trusted again. | `1m` |
 | `actionTimeout` | How long each action gets to clear the condition. | `10m` |
 | `heartbeatTimeout` | A condition not refreshed for this long counts as bad. | off |
 | `missingConditionGrace` | A listed condition the node has never reported counts as bad after this long, so a node whose agent never started is not taken for healthy. `0s` turns it off. | `5m` |
+| `quarantineAfterFailures` | Remediations ending in `Replace` because of a device before it is quarantined. | `1` |
 | `drain.timeout`, `drain.overridePDBs` | Evictions respect PodDisruptionBudgets for `timeout`, then pods are deleted directly. | `2m`, `true` |
 | `replace.strategy` | What `Replace` does after draining (below). | `None` |
 | `startup` | Enables startup validation. | off |
@@ -145,6 +147,51 @@ The same information appears as `DryRun` events on each node
 
 Startup taints are not removed in dry run either, so do not combine dry run
 with nodes that register with the startup taint unless you intend them to wait.
+
+### Why is this node held
+
+The policy status lists every governed node that is not healthy, with what
+the check reported and what happens next:
+
+```sh
+kubectl get remediationpolicy gpu-nodes -o yaml
+```
+
+```yaml
+status:
+  heldNodes:
+  - node: gpu-node-7
+    state: problem
+    condition: GPUThermal
+    reason: GPUTooHot
+    message: GPU GPU-23951615 is at 94C (limit 90C)
+    since: "2026-12-17T09:00:00Z"
+    next: held; remediation (KillPods, Replace) will start at 2026-12-17T09:15:00Z if it has not cleared
+```
+
+### Conditions that come and go
+
+A fault that lasts two minutes and returns every ten never outlives a
+five-minute toleration, so on its own it is never dealt with. With
+`flapThreshold` on a condition, turning bad that many times within
+`flapWindow` (default 1h) counts as bad since the first of those times, even
+while the condition reads healthy. It relies on the Mekanik agent, which
+records when each condition turned bad.
+
+```yaml
+conditions:
+- type: GPUThermal
+  tolerationDuration: 15m
+  flapThreshold: 3
+```
+
+### Alerts
+
+Set `MEKANIK_WEBHOOK_URL` on the controller to have every warning event
+(node held, remediation started, each action, isolated) posted there as
+`{"text": "..."}`, the body Slack, Mattermost and Teams workflows accept. The
+same reason on the same node is sent at most once in ten minutes. The
+controller Deployment in `install.yaml` has the lines to uncomment.
 
 ### Which pods KillPods deletes
 
@@ -198,6 +245,10 @@ by UUID:
 kubectl get quarantineddevices
 ```
 
+With `quarantineAfterFailures: 2` (default 1) the first such remediation is
+only recorded, and the card is quarantined from the second. Use it where a
+first failure is often not the card's fault.
+
 A node that presents a quarantined GPU keeps its startup taint, so a faulty
 card cannot rejoin the pool in a new node. The record is never removed
 automatically, also not when the node heals. Once the card is repaired, or
@@ -227,7 +278,7 @@ Configured in the agent ConfigMap. Each check has a `timeout` (default 20s).
 
 | Type | Conditions written | What it looks at |
 |---|---|---|
-| `nvidia-smi` | `GPUMissing`, `GPUMemoryError`, `GPUThermal` | GPU count, unreadable devices, uncorrectable ECC errors, pending page retirement (up to V100), row remapping pending or failed (A100, H100 and later), temperature. |
+| `nvidia-smi` | `GPUMissing`, `GPUMemoryError`, `GPUThermal`, `GPUDegraded` | GPU count, unreadable devices, uncorrectable ECC errors, pending page retirement (up to V100), row remapping pending or failed (A100, H100 and later), temperature. `GPUDegraded` marks a GPU that works but slowly: a PCIe link with fewer lanes than the card supports, or the driver slowing it for a hardware reason. |
 | `xid` | `GPUXidError` | Fatal Xid and SXid codes read from `/dev/kmsg`, so they are seen even when the driver tooling hangs. A fatal code stays on its GPU until the agent resets that GPU or the node reboots. The fatal list is yours to tune, with per-model overrides. |
 | `network` | `NetworkAdapterDegraded` (configurable) | Count of interfaces up and RDMA ports active (EFA, InfiniBand, RoCE). |
 | `metrics` | per rule | Thresholds on a Prometheus endpoint such as dcgm-exporter. |
@@ -250,6 +301,19 @@ Things to set for your own nodes:
   `missingConditionGrace`.
 - **`metrics` rules** only for metrics your GPUs export. A missing metric
   fails its rule; the row-remap metric does not exist on V100 and older.
+
+### What a healthy condition was based on
+
+A GPU that cannot report a signal is not the same as a GPU that is fine. The
+message of each healthy condition says what was actually looked at:
+
+```
+GPUMemoryError=False  checked row remapping; not reported by the GPUs: ECC errors, page retirement
+GPUDegraded=False     checked PCIe link width, hardware slowdown
+```
+
+`not checked: ...` means the GPUs report none of the signals behind that
+condition, so it can never turn bad on this hardware.
 
 ### Using DCGM
 

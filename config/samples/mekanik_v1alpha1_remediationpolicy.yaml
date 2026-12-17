@@ -22,6 +22,17 @@ spec:
   - type: GPUThermal
     tolerationDuration: 15m
     actions: [KillPods, Replace]
+    # Overheating three times in an hour counts as bad since the first time,
+    # even if each episode is shorter than the toleration.
+    flapThreshold: 3
+    flapWindow: 1h
+  # A GPU that works but slowly: narrow PCIe link, or slowed by the driver.
+  - type: GPUDegraded
+    tolerationDuration: 30m
+    actions: [Replace]
+  # A GPU is quarantined once this many remediations have ended in Replace
+  # because of it. Use 2 if a first failure is often not the card's fault.
+  quarantineAfterFailures: 1
   # At most this many governed nodes are under remediation or failed at once.
   maxUnavailable: 10%
   settleDuration: 1m

@@ -272,6 +272,36 @@ func TestPublishNamesPodsOnFaultyDevices(t *testing.T) {
 	}
 }
 
+func TestPublishRecordsWhenConditionsTurnBad(t *testing.T) {
+	rep, c, now := newReporter(t, &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1"}})
+	ctx := context.Background()
+	turned := func() []time.Time {
+		n := &corev1.Node{}
+		if err := c.Get(ctx, types.NamespacedName{Name: "n1"}, n); err != nil {
+			t.Fatal(err)
+		}
+		return health.TurnedBad(n)["GPUXidError"]
+	}
+	bad := Report{Results: []checks.Result{{Condition: "GPUXidError", Reason: "FatalXid"}}}
+	good := Report{Results: []checks.Result{{Condition: "GPUXidError", Healthy: true}}}
+	for i, r := range []Report{bad, bad, good, bad, good, good, bad} {
+		*now = now.Add(time.Minute)
+		if err := rep.Publish(ctx, r); err != nil {
+			t.Fatalf("cycle %d: %v", i, err)
+		}
+	}
+	if got := turned(); len(got) != 3 {
+		t.Fatalf("turned bad %d times, want 3: staying bad is one episode, not one per cycle: %v", len(got), got)
+	}
+	*now = now.Add(health.TurnedBadFor + time.Hour)
+	if err := rep.Publish(ctx, good); err != nil {
+		t.Fatal(err)
+	}
+	if got := turned(); len(got) != 0 {
+		t.Errorf("episodes older than a day must be forgotten: %v", got)
+	}
+}
+
 func TestResetCommandTargetsFaultyDevices(t *testing.T) {
 	r := &Reporter{Actions: ActionsConfig{ResetGPU: []string{"nvidia-smi", "--gpu-reset", "-i", "{devices}"}}}
 	if _, _, blocked := r.resetCommand(); blocked == "" {

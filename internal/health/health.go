@@ -34,10 +34,18 @@ const (
 	// faulty device. The agent writes it only while a device is blamed and the
 	// kubelet could say who holds what; absent means the pods are not known.
 	AnnFaultyPods = "mekanik-sh.github.io/faulty-device-pods"
+	// AnnTurnedBad is a JSON object the agent keeps: condition type to the
+	// recent times (RFC 3339) that condition turned bad. It lets the controller
+	// see a condition that keeps flapping.
+	AnnTurnedBad = "mekanik-sh.github.io/turned-bad"
 	// AnnCordonedBy marks a node this operator cordoned, so it only uncordons its own.
 	AnnCordonedBy = "mekanik-sh.github.io/cordoned-by"
 	// CordonedByValue is the value written to AnnCordonedBy.
 	CordonedByValue = "mekanik"
+
+	// TurnedBadKept and TurnedBadFor bound what AnnTurnedBad remembers per condition.
+	TurnedBadKept = 20
+	TurnedBadFor  = 24 * time.Hour
 
 	// MaxHealthyCycles caps AnnHealthyCycles so a healthy node stops being rewritten.
 	MaxHealthyCycles = 10
@@ -110,11 +118,18 @@ func Evaluate(node *corev1.Node, policy *v1alpha1.RemediationPolicy, now time.Ti
 		if since.IsZero() {
 			since = node.CreationTimestamp.Time
 		}
+		// A condition that keeps turning bad is bad since the first time in
+		// the window, whatever it reads right now: otherwise each short
+		// episode restarts the toleration and the node is never dealt with.
+		flappingSince, flapping := flappingSince(node, rule, now)
 		switch {
 		case cond.Status != corev1.ConditionFalse:
 			reason := cond.Reason
 			if reason == "" {
 				reason = "Condition" + string(cond.Status)
+			}
+			if flapping && flappingSince.Before(since) {
+				since = flappingSince
 			}
 			eval.Problems = append(eval.Problems, Problem{
 				Rule: rule, Reason: reason, Since: since, Deadline: since.Add(rule.Toleration()),
@@ -123,6 +138,10 @@ func Evaluate(node *corev1.Node, policy *v1alpha1.RemediationPolicy, now time.Ti
 			stale := cond.LastHeartbeatTime.Add(hb)
 			eval.Problems = append(eval.Problems, Problem{
 				Rule: rule, Reason: "HeartbeatStale", Since: stale, Deadline: stale.Add(rule.Toleration()),
+			})
+		case flapping:
+			eval.Problems = append(eval.Problems, Problem{
+				Rule: rule, Reason: "Flapping", Since: flappingSince, Deadline: flappingSince.Add(rule.Toleration()),
 			})
 		default:
 			if since.After(eval.HealthySince) {
@@ -296,4 +315,36 @@ func FaultyPods(node *corev1.Node) (pods map[string]bool, known bool) {
 		pods[name] = true
 	}
 	return pods, true
+}
+
+// TurnedBad reads AnnTurnedBad: when each condition recently turned bad.
+func TurnedBad(node *corev1.Node) map[string][]time.Time {
+	out := map[string][]time.Time{}
+	raw := node.Annotations[AnnTurnedBad]
+	if raw == "" {
+		return out
+	}
+	_ = json.Unmarshal([]byte(raw), &out)
+	return out
+}
+
+// flappingSince reports whether the rule's condition turned bad at least
+// flapThreshold times within flapWindow, and when the first of those was.
+func flappingSince(node *corev1.Node, rule *v1alpha1.ConditionRule, now time.Time) (time.Time, bool) {
+	threshold, window := rule.Flapping()
+	if threshold <= 0 {
+		return time.Time{}, false
+	}
+	var first time.Time
+	count := 0
+	for _, at := range TurnedBad(node)[rule.Type] {
+		if at.After(now) || now.Sub(at) > window {
+			continue
+		}
+		count++
+		if first.IsZero() || at.Before(first) {
+			first = at
+		}
+	}
+	return first, count >= threshold
 }

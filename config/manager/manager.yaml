@@ -77,6 +77,12 @@ spec:
           - --health-probe-bind-address=:8081
         image: controller:latest
         name: manager
+        # To be told when a node is held, remediated or isolated, set a webhook
+        # that accepts {"text": "..."} (Slack, Mattermost, Teams workflows):
+        # env:
+        # - name: MEKANIK_WEBHOOK_URL
+        #   valueFrom:
+        #     secretKeyRef: {name: mekanik-webhook, key: url}
         ports:
         - containerPort: 8081
           name: health

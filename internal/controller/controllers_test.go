@@ -1,7 +1,12 @@
 package controller
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -422,6 +427,119 @@ var _ = Describe("GPU health controllers", func() {
 		annotate(name, health.AnnHealthyCycles, "2")
 		reconcileNode(name)
 		Expect(health.HasTaint(getNode(name), health.DefaultStartupTaint)).To(BeFalse())
+	})
+
+	It("counts a device's failures before quarantining it when the policy says so", func() {
+		newPolicy(func(s *v1alpha1.RemediationPolicySpec) {
+			s.Startup = &v1alpha1.StartupSpec{}
+			s.QuarantineAfterFailures = new(int32(2))
+		})
+		uuid := "GPU-" + pool
+		dev := &v1alpha1.QuarantinedDevice{
+			ObjectMeta: metav1.ObjectMeta{Name: deviceName(uuid)},
+			Spec:       v1alpha1.QuarantinedDeviceSpec{UUID: uuid, Reason: "test"},
+		}
+		create(dev)
+		dev.Status.Failures = 1
+		Expect(k8sClient.Status().Update(ctx, dev)).To(Succeed())
+		taint := corev1.Taint{Key: health.DefaultStartupTaint, Effect: corev1.TaintEffectNoSchedule}
+		first := newNode("a", taint)
+		setCondition(first, false)
+		annotate(first, health.AnnHealthyCycles, "5")
+		annotate(first, health.AnnDeviceUUIDs, uuid)
+		reconcileNode(first)
+		Expect(health.HasTaint(getNode(first), health.DefaultStartupTaint)).To(BeFalse(), "one failure is below the threshold of two")
+
+		dev.Status.Failures = 2
+		Expect(k8sClient.Status().Update(ctx, dev)).To(Succeed())
+		second := newNode("b", taint)
+		setCondition(second, false)
+		annotate(second, health.AnnHealthyCycles, "5")
+		annotate(second, health.AnnDeviceUUIDs, uuid)
+		reconcileNode(second)
+		Expect(health.HasTaint(getNode(second), health.DefaultStartupTaint)).To(BeTrue(), "the second failure quarantines the device")
+		Expect(k8sClient.Delete(ctx, dev)).To(Succeed())
+	})
+
+	It("treats a condition that keeps turning bad as a problem while it reads healthy", func() {
+		newPolicy(func(s *v1alpha1.RemediationPolicySpec) { s.Conditions[0].FlapThreshold = 3 })
+		name := newNode("a")
+		setCondition(name, false)
+		stamp := func(ago ...time.Duration) {
+			var times []string
+			for _, d := range ago {
+				times = append(times, `"`+clk.Now().Add(-d).UTC().Format(time.RFC3339)+`"`)
+			}
+			annotate(name, health.AnnTurnedBad, `{"`+cond+`":[`+strings.Join(times, ",")+`]}`)
+		}
+		stamp(50*time.Minute, 20*time.Minute)
+		reconcileNode(name)
+		Expect(ownTaints(name)).To(BeEmpty(), "two episodes are below the threshold of three")
+
+		// Three episodes in the hour, each far shorter than the 5m toleration:
+		// the node is held, and the toleration runs from the first one.
+		stamp(50*time.Minute, 20*time.Minute, 2*time.Minute)
+		reconcileNode(name)
+		Expect(ownTaints(name)).To(ContainElement(health.TaintProblem))
+		Expect(remFor(name)).NotTo(BeNil(), "bad since the first episode, which is past the toleration")
+
+		policy := &v1alpha1.RemediationPolicy{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: pool}, policy)).To(Succeed())
+		eval := health.Evaluate(getNode(name), policy, clk.Now())
+		Expect(eval.Problems).To(HaveLen(1))
+		Expect(eval.Problems[0].Reason).To(Equal("Flapping"))
+
+		// Episodes older than the window no longer count.
+		Expect(health.Evaluate(getNode(name), policy, clk.Now().Add(45*time.Minute)).Problems).To(BeEmpty())
+	})
+
+	It("explains held nodes in the policy status", func() {
+		policy := newPolicy(nil)
+		healthyNode, bad := newNode("a"), newNode("b")
+		setCondition(healthyNode, false)
+		setCondition(bad, true)
+		reconcileNode(bad)
+		policies := &RemediationPolicyReconciler{Client: k8sClient, Clock: clk}
+		_, err := policies.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Name: policy.Name}})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
+		Expect(policy.Status.HeldNodes).To(HaveLen(1), "healthy nodes are not listed")
+		held := policy.Status.HeldNodes[0]
+		Expect(held.Node).To(Equal(bad))
+		Expect(held.State).To(Equal(health.StateProblem))
+		Expect(held.Condition).To(Equal(cond))
+		Expect(held.Reason).To(Equal("Test"))
+		Expect(held.Next).To(ContainSubstring("will start at"))
+	})
+
+	It("posts warning events to the webhook once per node and reason", func() {
+		var mu sync.Mutex
+		var got []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body map[string]string
+			Expect(json.NewDecoder(r.Body).Decode(&body)).To(Succeed())
+			mu.Lock()
+			got = append(got, body["text"])
+			mu.Unlock()
+		}))
+		defer srv.Close()
+		n := NewNotifier(&events.FakeRecorder{}, srv.URL).(*Notifier)
+		now := clk.Now()
+		n.Now = func() time.Time { return now }
+		node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "gpu-1"}}
+		n.Eventf(node, nil, corev1.EventTypeWarning, "ProblemDetected", "Taint", "condition %s is bad", "GPUXidError")
+		n.Eventf(node, nil, corev1.EventTypeWarning, "ProblemDetected", "Taint", "condition %s is bad", "GPUXidError")
+		n.Eventf(node, nil, corev1.EventTypeNormal, "Recovered", "Untaint", "fine again")
+		now = now.Add(11 * time.Minute)
+		n.Eventf(node, nil, corev1.EventTypeWarning, "ProblemDetected", "Taint", "condition %s is bad", "GPUXidError")
+		n.wg.Wait()
+		mu.Lock()
+		defer mu.Unlock()
+		Expect(got).To(Equal([]string{
+			"Mekanik: ProblemDetected on gpu-1: condition GPUXidError is bad",
+			"Mekanik: ProblemDetected on gpu-1: condition GPUXidError is bad",
+		}), "the repeat within ten minutes and the normal event are not sent")
+		Expect(NewNotifier(&events.FakeRecorder{}, "")).To(BeAssignableToTypeOf(&events.FakeRecorder{}))
 	})
 
 	It("does not release a node that presents a quarantined device", func() {

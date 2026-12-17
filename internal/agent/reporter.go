@@ -74,10 +74,14 @@ func (r *Reporter) Publish(ctx context.Context, report Report) error {
 	// Conditions go through a strategic merge patch, which merges the list by
 	// type and so leaves the kubelet's own conditions untouched.
 	orig := node.DeepCopy()
+	turnedBad := health.TurnedBad(node)
 	for _, res := range report.Results {
 		status := corev1.ConditionTrue
 		if res.Healthy {
 			status = corev1.ConditionFalse
+		}
+		if existing := health.FindCondition(node, res.Condition); !res.Healthy && (existing == nil || existing.Status != status) {
+			turnedBad[res.Condition] = append(turnedBad[res.Condition], now.Time.UTC())
 		}
 		cond := corev1.NodeCondition{
 			Type: corev1.NodeConditionType(res.Condition), Status: status,
@@ -109,6 +113,7 @@ func (r *Reporter) Publish(ctx context.Context, report Report) error {
 		health.AnnDeviceUUIDs:   health.JoinList(report.Devices),
 		health.AnnFaultyUUIDs:   health.JoinList(report.Faulty),
 		health.AnnFaultyPods:    r.faultyPods(ctx, report),
+		health.AnnTurnedBad:     encodeTurnedBad(turnedBad, now.Time),
 	}
 	orig = node.DeepCopy()
 	changed := false
@@ -133,6 +138,34 @@ func (r *Reporter) Publish(ctx context.Context, report Report) error {
 		return fmt.Errorf("patching node annotations: %w", err)
 	}
 	return nil
+}
+
+// encodeTurnedBad drops what is too old to matter and keeps the newest few
+// times per condition, so the annotation stays small.
+func encodeTurnedBad(all map[string][]time.Time, now time.Time) string {
+	kept := map[string][]time.Time{}
+	for condition, times := range all {
+		var recent []time.Time
+		for _, at := range times {
+			if now.Sub(at) <= health.TurnedBadFor {
+				recent = append(recent, at.UTC().Truncate(time.Second))
+			}
+		}
+		if len(recent) > health.TurnedBadKept {
+			recent = recent[len(recent)-health.TurnedBadKept:]
+		}
+		if len(recent) > 0 {
+			kept[condition] = recent
+		}
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	out, err := json.Marshal(kept)
+	if err != nil {
+		return ""
+	}
+	return string(out)
 }
 
 // faultyPods is the value of the faulty-pods annotation: a JSON list while a

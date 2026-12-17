@@ -184,7 +184,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	recorder := mgr.GetEventRecorder("mekanik")
+	// MEKANIK_WEBHOOK_URL: also post warning events (held, remediating, isolated) there.
+	recorder := controller.NewNotifier(mgr.GetEventRecorder("mekanik"), os.Getenv("MEKANIK_WEBHOOK_URL"))
 	clk := clock.RealClock{}
 	if err := (&controller.NodeReconciler{
 		Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Clock: clk, Recorder: recorder,

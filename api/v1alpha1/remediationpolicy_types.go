@@ -72,6 +72,20 @@ type ConditionRule struct {
 	// +kubebuilder:validation:MinItems=1
 	// +optional
 	Actions []ActionType `json:"actions,omitempty"`
+
+	// flapThreshold makes a condition that keeps turning bad count as a
+	// problem even while it reads healthy: once it has turned bad this many
+	// times within flapWindow, it is treated as bad since the first of those
+	// times, so short episodes no longer reset the toleration. 0 disables it.
+	// It needs the Mekanik agent, which records when each condition turned bad.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	FlapThreshold int32 `json:"flapThreshold,omitempty"`
+
+	// flapWindow is the period flapThreshold counts over.
+	// +kubebuilder:default="1h"
+	// +optional
+	FlapWindow *metav1.Duration `json:"flapWindow,omitempty"`
 }
 
 // DrainSpec controls how pods are moved off a node.
@@ -154,6 +168,16 @@ type RemediationPolicySpec struct {
 	// +optional
 	MissingConditionGrace *metav1.Duration `json:"missingConditionGrace,omitempty"`
 
+	// quarantineAfterFailures is how many remediations must have ended in
+	// Replace because of a device before that device is quarantined, that is,
+	// before a node presenting it is refused at startup validation. Every such
+	// remediation is recorded on the QuarantinedDevice either way. Use 2 or
+	// more when a first failure is often not the card's fault.
+	// +kubebuilder:default=1
+	// +kubebuilder:validation:Minimum=1
+	// +optional
+	QuarantineAfterFailures *int32 `json:"quarantineAfterFailures,omitempty"`
+
 	// historyTTL is how long finished NodeRemediations are kept.
 	// +kubebuilder:default="24h"
 	// +optional
@@ -201,6 +225,29 @@ type PlannedRemediation struct {
 	Actions []ActionType `json:"actions"`
 }
 
+// HeldNode explains why one governed node is not healthy.
+type HeldNode struct {
+	// node is the node concerned.
+	Node string `json:"node"`
+	// state is problem, remediating, failed or unvalidated.
+	State string `json:"state"`
+	// condition is the node condition behind it, when there is one.
+	// +optional
+	Condition string `json:"condition,omitempty"`
+	// reason is that condition's reason.
+	// +optional
+	Reason string `json:"reason,omitempty"`
+	// message is what the check reported.
+	// +optional
+	Message string `json:"message,omitempty"`
+	// since is when the condition turned bad.
+	// +optional
+	Since *metav1.Time `json:"since,omitempty"`
+	// next says what happens next and when.
+	// +optional
+	Next string `json:"next,omitempty"`
+}
+
 // RemediationPolicyStatus defines the observed state of RemediationPolicy.
 type RemediationPolicyStatus struct {
 	// nodes is the number of nodes the policy governs.
@@ -215,6 +262,12 @@ type RemediationPolicyStatus struct {
 	Failed int32 `json:"failed"`
 	// unvalidated is the number of nodes still carrying the startup taint.
 	Unvalidated int32 `json:"unvalidated"`
+
+	// heldNodes explains each governed node that is not healthy: what is
+	// wrong and what happens next (at most 100 entries).
+	// +listType=atomic
+	// +optional
+	HeldNodes []HeldNode `json:"heldNodes,omitempty"`
 
 	// dryRunDue is how many nodes would be under remediation right now. Only set in dry-run mode.
 	// +optional
@@ -276,6 +329,15 @@ func (r *ConditionRule) Toleration() time.Duration {
 }
 
 // Ladder returns the rule's actions with the default applied.
+// Flapping returns the threshold and window of flap detection; threshold 0 means off.
+func (r *ConditionRule) Flapping() (int, time.Duration) {
+	window := time.Hour
+	if r.FlapWindow != nil && r.FlapWindow.Duration > 0 {
+		window = r.FlapWindow.Duration
+	}
+	return int(r.FlapThreshold), window
+}
+
 func (r *ConditionRule) Ladder() []ActionType {
 	if len(r.Actions) == 0 {
 		return []ActionType{ActionReplace}
@@ -294,6 +356,14 @@ func (s *RemediationPolicySpec) ActionWait() time.Duration {
 }
 
 // MissingGrace returns the missing-condition grace with the default applied; zero means disabled.
+// QuarantineThreshold is how many failures quarantine a device.
+func (s *RemediationPolicySpec) QuarantineThreshold() int32 {
+	if s.QuarantineAfterFailures != nil && *s.QuarantineAfterFailures > 0 {
+		return *s.QuarantineAfterFailures
+	}
+	return 1
+}
+
 func (s *RemediationPolicySpec) MissingGrace() time.Duration {
 	return durationOr(s.MissingConditionGrace, 5*time.Minute)
 }

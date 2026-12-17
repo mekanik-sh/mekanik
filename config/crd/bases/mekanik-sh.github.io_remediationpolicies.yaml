@@ -88,6 +88,20 @@ spec:
                         type: string
                       minItems: 1
                       type: array
+                    flapThreshold:
+                      description: |-
+                        flapThreshold makes a condition that keeps turning bad count as a
+                        problem even while it reads healthy: once it has turned bad this many
+                        times within flapWindow, it is treated as bad since the first of those
+                        times, so short episodes no longer reset the toleration. 0 disables it.
+                        It needs the Mekanik agent, which records when each condition turned bad.
+                      format: int32
+                      minimum: 0
+                      type: integer
+                    flapWindow:
+                      default: 1h
+                      description: flapWindow is the period flapThreshold counts over.
+                      type: string
                     tolerationDuration:
                       default: 5m
                       description: |-
@@ -202,6 +216,17 @@ spec:
                     type: object
                 type: object
                 x-kubernetes-map-type: atomic
+              quarantineAfterFailures:
+                default: 1
+                description: |-
+                  quarantineAfterFailures is how many remediations must have ended in
+                  Replace because of a device before that device is quarantined, that is,
+                  before a node presenting it is refused at startup validation. Every such
+                  remediation is recorded on the QuarantinedDevice either way. Use 2 or
+                  more when a first failure is often not the card's fault.
+                format: int32
+                minimum: 1
+                type: integer
               replace:
                 description: replace controls the Replace action.
                 properties:
@@ -317,6 +342,42 @@ spec:
                 description: healthy is the number of governed nodes with no problem.
                 format: int32
                 type: integer
+              heldNodes:
+                description: |-
+                  heldNodes explains each governed node that is not healthy: what is
+                  wrong and what happens next (at most 100 entries).
+                items:
+                  description: HeldNode explains why one governed node is not healthy.
+                  properties:
+                    condition:
+                      description: condition is the node condition behind it, when
+                        there is one.
+                      type: string
+                    message:
+                      description: message is what the check reported.
+                      type: string
+                    next:
+                      description: next says what happens next and when.
+                      type: string
+                    node:
+                      description: node is the node concerned.
+                      type: string
+                    reason:
+                      description: reason is that condition's reason.
+                      type: string
+                    since:
+                      description: since is when the condition turned bad.
+                      format: date-time
+                      type: string
+                    state:
+                      description: state is problem, remediating, failed or unvalidated.
+                      type: string
+                  required:
+                  - node
+                  - state
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
               nodes:
                 description: nodes is the number of nodes the policy governs.
                 format: int32

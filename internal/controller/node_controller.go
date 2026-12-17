@@ -261,7 +261,10 @@ func (r *NodeReconciler) startupBlocker(ctx context.Context, node *corev1.Node, 
 		present[u] = true
 	}
 	for _, q := range quarantined.Items {
-		if present[q.Spec.UUID] {
+		// A record made by hand has no failures and always holds the node. One
+		// the operator made holds it once the device has failed often enough.
+		counted := q.Status.Failures == 0 || q.Status.Failures >= policy.Spec.QuarantineThreshold()
+		if present[q.Spec.UUID] && counted {
 			r.Recorder.Eventf(node, &q, corev1.EventTypeWarning, "QuarantinedDevice", "HoldStartupTaint",
 				"Device %s is quarantined (%s); node is not released", q.Spec.UUID, q.Spec.Reason)
 			return "device " + q.Spec.UUID + " is quarantined", nil

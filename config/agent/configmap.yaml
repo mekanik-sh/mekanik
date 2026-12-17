@@ -16,7 +16,9 @@ data:
     # GPU presence, uncorrectable memory errors and temperature. Memory covers
     # ECC errors, pending page retirement (up to V100) and row remapping that
     # is pending or has failed (A100, H100 and later).
-    # Writes GPUMissing, GPUMemoryError, GPUThermal.
+    # GPUDegraded marks a GPU that works but slowly: a PCIe link with fewer
+    # lanes than the card supports, or the driver slowing it for a hardware reason.
+    # Writes GPUMissing, GPUMemoryError, GPUThermal, GPUDegraded.
     - name: gpu
       type: nvidia-smi
       timeout: 20s

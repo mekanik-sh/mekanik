@@ -250,7 +250,7 @@ func TestNvidiaSmiRowRemappingAndCount(t *testing.T) {
 	n := &NvidiaSmi{CheckName: "gpu", CountPath: filepath.Join(t.TempDir(), "count")}
 	memory := func(remapped string) Result {
 		t.Helper()
-		rs, err := n.evaluate(gpus, remapped)
+		rs, err := n.evaluate(gpus, remapped, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -269,12 +269,46 @@ func TestNvidiaSmiRowRemappingAndCount(t *testing.T) {
 	}
 
 	// With no expected count, a node that had two GPUs and now shows one is missing one.
-	rs, err := n.evaluate(strings.SplitAfter(gpus, "\n")[0], "")
+	rs, err := n.evaluate(strings.SplitAfter(gpus, "\n")[0], "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rs[0].Healthy || rs[0].Reason != "GPUCountLow" {
 		t.Errorf("a GPU that disappeared must be noticed: %+v", rs[0])
+	}
+}
+
+func TestNvidiaSmiDegradedAndCoverage(t *testing.T) {
+	gpus := "0, GPU-aaa, 00000000:3B:00.0, NVIDIA H100, 41, 0, [N/A]\n1, GPU-bbb, 00000000:5E:00.0, NVIDIA H100, 43, 0, [N/A]\n"
+	n := &NvidiaSmi{CheckName: "gpu", MaxTemperatureC: 90}
+	run := func(remapped, degraded string) (memory, slow Result) {
+		t.Helper()
+		rs, err := n.evaluate(gpus, remapped, degraded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rs[1], rs[3]
+	}
+
+	_, slow := run("", "GPU-aaa, 16, 16, Not Active, Not Active, Not Active\nGPU-bbb, 16, 16, Not Active, Not Active, Not Active\n")
+	if !slow.Healthy || slow.Message != "checked PCIe link width, hardware slowdown" {
+		t.Errorf("full-width links and no slowdown must be healthy and say what was checked: %+v", slow)
+	}
+	_, slow = run("", "GPU-aaa, 16, 16, Not Active, Not Active, Not Active\nGPU-bbb, 8, 16, Not Active, Active, Not Active\n")
+	if slow.Healthy || slow.Reason != "GPURunningSlow" || strings.Join(slow.FaultyDevices, ",") != "GPU-bbb" ||
+		!strings.Contains(slow.Message, "x8") || !strings.Contains(slow.Message, "thermal slowdown") {
+		t.Errorf("a narrow link and an active slowdown must blame GPU-bbb: %+v", slow)
+	}
+	// An old driver or card that reports none of it is not a fault, but must say so.
+	for _, unsupported := range []string{"", gpus, "GPU-aaa, [N/A], [N/A], [N/A], [N/A], [N/A]\n"} {
+		if _, slow = run("", unsupported); !slow.Healthy || !strings.HasPrefix(slow.Message, "not checked") {
+			t.Errorf("degraded output %q must be healthy and marked as not checked: %+v", unsupported, slow)
+		}
+	}
+
+	memory, _ := run("GPU-aaa, No, No\nGPU-bbb, No, No\n", "")
+	if memory.Message != "checked ECC errors, row remapping; not reported by the GPUs: page retirement" {
+		t.Errorf("memory coverage = %q", memory.Message)
 	}
 }
 

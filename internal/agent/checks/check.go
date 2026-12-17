@@ -15,6 +15,7 @@ const (
 	ConditionGPUMemoryError  = "GPUMemoryError"
 	ConditionGPUThermal      = "GPUThermal"
 	ConditionGPUXidError     = "GPUXidError"
+	ConditionGPUDegraded     = "GPUDegraded"
 	ConditionNetworkDegraded = "NetworkAdapterDegraded"
 )
 

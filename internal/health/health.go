@@ -3,6 +3,7 @@
 package health
 
 import (
+	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,6 +30,10 @@ const (
 	AnnDeviceUUIDs = "mekanik-sh.github.io/device-uuids"
 	// AnnFaultyUUIDs is the comma-separated list of device UUIDs the checks blame.
 	AnnFaultyUUIDs = "mekanik-sh.github.io/faulty-device-uuids"
+	// AnnFaultyPods is a JSON list of the pods ("namespace/name") that hold a
+	// faulty device. The agent writes it only while a device is blamed and the
+	// kubelet could say who holds what; absent means the pods are not known.
+	AnnFaultyPods = "mekanik-sh.github.io/faulty-device-pods"
 	// AnnCordonedBy marks a node this operator cordoned, so it only uncordons its own.
 	AnnCordonedBy = "mekanik-sh.github.io/cordoned-by"
 	// CordonedByValue is the value written to AnnCordonedBy.
@@ -272,4 +277,23 @@ func JoinList(items []string) string {
 	}
 	slices.Sort(out)
 	return strings.Join(out, ",")
+}
+
+// FaultyPods returns the pods the agent found on the node's faulty devices.
+// known is false when the agent could not tell, and every pod that holds a
+// device must then be assumed to be on one.
+func FaultyPods(node *corev1.Node) (pods map[string]bool, known bool) {
+	raw, ok := node.Annotations[AnnFaultyPods]
+	if !ok {
+		return nil, false
+	}
+	var names []string
+	if err := json.Unmarshal([]byte(raw), &names); err != nil {
+		return nil, false
+	}
+	pods = map[string]bool{}
+	for _, name := range names {
+		pods[name] = true
+	}
+	return pods, true
 }

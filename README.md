@@ -165,6 +165,22 @@ The same information appears as `DryRun` events on each node
 Startup taints are not removed in dry run either, so do not combine dry run
 with nodes that register with the startup taint unless you intend them to wait.
 
+### Which pods KillPods deletes
+
+`KillPods` deletes pods that hold a device (an extended resource such as
+`nvidia.com/gpu`, or a DRA claim). When the agent can blame specific GPUs and
+the kubelet can say which pod holds which GPU, only the pods on those GPUs are
+deleted, and pods on the node's healthy GPUs keep running. The agent reads
+this from the kubelet's pod-resources socket and publishes it in the node
+annotation `mekanik-sh.github.io/faulty-device-pods`.
+
+It deletes every pod on the node that holds a device when no GPU is blamed
+(for example a node-wide fault), when the kubelet cannot be asked, or when
+`podResourcesSocket: "off"` is set in the agent ConfigMap. Pods with a DRA
+claim, and pods on a device that cannot be matched to a GPU such as a MIG
+slice, are always deleted: sparing a pod that was on the faulty GPU is worse
+than deleting one that was not.
+
 ### Replace strategies
 
 | Strategy | Effect | Use when |
@@ -328,7 +344,8 @@ on one machine without disturbing other work on it.
 
 Not yet run against real hardware: a real Xid from a failing GPU, the
 network check on EFA or InfiniBand, GPU reset, reboot, more than one GPU per
-node, and the Karpenter and Cluster API replace strategies against real
+node, `KillPods` limited to the faulty GPU's pods with the NVIDIA device
+plugin, and the Karpenter and Cluster API replace strategies against real
 installations. Run with `dryRun: true` on a real cluster first.
 
 ## Mekanik or NVSentinel
@@ -336,8 +353,8 @@ installations. Run with `dryRun: true` on a real cluster first.
 [NVSentinel](https://github.com/NVIDIA/NVSentinel) is NVIDIA's open-source
 GPU fault detection and remediation system for Kubernetes. It is far more
 proven (NVIDIA runs it on clusters with tens of thousands of GPUs), detects
-more through DCGM and cloud maintenance events, and can drain only the pods on
-the failed GPU. It needs the NVIDIA GPU Operator with DCGM and, by default,
+more through DCGM and cloud maintenance events, and has finer drain policies.
+It needs the NVIDIA GPU Operator with DCGM and, by default,
 cert-manager and a database. For a large NVIDIA fleet that already runs the
 GPU Operator, use NVSentinel.
 

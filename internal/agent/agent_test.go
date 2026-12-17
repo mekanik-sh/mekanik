@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -205,6 +206,69 @@ func TestPublishWritesConditionsAndAnnotations(t *testing.T) {
 	}
 	if n = get(); health.HealthyCycles(n) != 1 || n.Annotations[health.AnnFaultyUUIDs] != "" {
 		t.Errorf("annotations after recovery: %v", n.Annotations)
+	}
+}
+
+func TestPodsOnFaultyDevices(t *testing.T) {
+	known := []string{"GPU-a", "GPU-b"}
+	held := []PodDevice{
+		{Pod: "ml/train-b", Resource: "nvidia.com/gpu", ID: "GPU-b"},
+		{Pod: "ml/train-a", Resource: "nvidia.com/gpu", ID: "GPU-a"},
+		{Pod: "ml/shared-b", Resource: "nvidia.com/gpu", ID: "GPU-b::3"},
+		{Pod: "ml/shared-a", Resource: "nvidia.com/gpu", ID: "GPU-a::0"},
+		{Pod: "ml/mig", Resource: "nvidia.com/mig-1g.5gb", ID: "MIG-123"},
+		{Pod: "net/sriov", Resource: "intel.com/sriov", ID: "0000:3b:02.1"},
+		{Pod: "ml/train-b", Resource: "nvidia.com/gpu", ID: "GPU-b"},
+	}
+	got := PodsOnFaultyDevices(held, known, []string{"GPU-b"})
+	want := []string{"ml/mig", "ml/shared-b", "ml/train-b"}
+	if !slices.Equal(got, want) {
+		t.Errorf("pods = %v, want %v: the faulty GPU's pods, shared or not, and the slice that cannot be placed", got, want)
+	}
+}
+
+func TestPublishNamesPodsOnFaultyDevices(t *testing.T) {
+	rep, c, _ := newReporter(t, &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1"}})
+	ctx := context.Background()
+	annotation := func() (string, bool) {
+		n := &corev1.Node{}
+		if err := c.Get(ctx, types.NamespacedName{Name: "n1"}, n); err != nil {
+			t.Fatal(err)
+		}
+		v, ok := n.Annotations[health.AnnFaultyPods]
+		return v, ok
+	}
+	bad := Report{Results: []checks.Result{{Condition: "GPUXidError", Reason: "FatalXid"}}, Devices: []string{"GPU-a", "GPU-b"}, Faulty: []string{"GPU-b"}}
+	good := Report{Results: []checks.Result{{Condition: "GPUXidError", Healthy: true}}, Devices: []string{"GPU-a", "GPU-b"}}
+	var lookupErr error
+	held := []PodDevice{{Pod: "ml/train-b", Resource: "nvidia.com/gpu", ID: "GPU-b"}, {Pod: "ml/train-a", Resource: "nvidia.com/gpu", ID: "GPU-a"}}
+	rep.PodDevices = func(context.Context) ([]PodDevice, error) { return held, lookupErr }
+
+	publish := func(r Report) {
+		t.Helper()
+		if err := rep.Publish(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	publish(bad)
+	if v, _ := annotation(); v != `["ml/train-b"]` {
+		t.Errorf("annotation = %q, want the one pod on GPU-b", v)
+	}
+	held = held[1:]
+	publish(bad)
+	if v, ok := annotation(); !ok || v != `[]` {
+		t.Errorf("annotation = %q (present %v), want an empty list: known, and nobody is on the GPU", v, ok)
+	}
+	lookupErr = errors.New("kubelet socket is gone")
+	publish(bad)
+	if v, ok := annotation(); ok {
+		t.Errorf("annotation = %q, want none when the kubelet cannot be asked, so every pod is assumed", v)
+	}
+	lookupErr = nil
+	publish(bad)
+	publish(good)
+	if v, ok := annotation(); ok {
+		t.Errorf("annotation = %q, want none once no device is blamed", v)
 	}
 }
 

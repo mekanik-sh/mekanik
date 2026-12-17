@@ -137,13 +137,20 @@ func (r *NodeRemediationReconciler) step(ctx context.Context, rem *v1alpha1.Node
 		st.ActionStartedAt = &metav1.Time{Time: now}
 		switch action {
 		case v1alpha1.ActionKillPods:
-			killed, err := remediation.KillAcceleratorPods(ctx, r.Client, r.APIReader, node.Name)
+			// Nil when the agent could not tell which pods are on the faulty
+			// devices; every pod that holds a device is then killed.
+			only, scoped := health.FaultyPods(node)
+			killed, err := remediation.KillAcceleratorPods(ctx, r.Client, r.APIReader, node.Name, only)
 			if err != nil {
 				return ctrl.Result{}, err
 			}
-			log.Info("Killed accelerator pods", "node", node.Name, "pods", killed)
+			which := "holding devices"
+			if scoped {
+				which = "on the faulty devices"
+			}
+			log.Info("Killed accelerator pods", "node", node.Name, "pods", killed, "scoped", scoped)
 			r.Recorder.Eventf(node, rem, corev1.EventTypeWarning, "KillPods", "KillPods",
-				"Deleted %d pod(s) holding devices to clear %s", killed, rem.Spec.ConditionType)
+				"Deleted %d pod(s) %s to clear %s", killed, which, rem.Spec.ConditionType)
 			st.ActionState = v1alpha1.ActionWaiting
 		case v1alpha1.ActionResetGPU:
 			r.Recorder.Eventf(node, rem, corev1.EventTypeWarning, "ResetGPU", "ResetGPU",

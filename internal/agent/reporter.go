@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os/exec"
 	"strconv"
@@ -27,6 +28,8 @@ type Reporter struct {
 	Exec func(ctx context.Context, argv []string) (string, error)
 	// OnReset is told which devices a successful ResetGPU reset; nil means all.
 	OnReset func(at time.Time, uuids []string)
+	// PodDevices lists the devices each pod on the node holds; nil when unknown.
+	PodDevices func(ctx context.Context) ([]PodDevice, error)
 
 	healthyCycles int
 	devices       []string
@@ -105,6 +108,7 @@ func (r *Reporter) Publish(ctx context.Context, report Report) error {
 		health.AnnHealthyCycles: strconv.Itoa(r.healthyCycles),
 		health.AnnDeviceUUIDs:   health.JoinList(report.Devices),
 		health.AnnFaultyUUIDs:   health.JoinList(report.Faulty),
+		health.AnnFaultyPods:    r.faultyPods(ctx, report),
 	}
 	orig = node.DeepCopy()
 	changed := false
@@ -129,6 +133,28 @@ func (r *Reporter) Publish(ctx context.Context, report Report) error {
 		return fmt.Errorf("patching node annotations: %w", err)
 	}
 	return nil
+}
+
+// faultyPods is the value of the faulty-pods annotation: a JSON list while a
+// device is blamed and the kubelet can say who holds it, otherwise empty so
+// that the annotation is removed and the controller assumes every pod.
+func (r *Reporter) faultyPods(ctx context.Context, report Report) string {
+	if len(report.Faulty) == 0 || r.PodDevices == nil {
+		return ""
+	}
+	held, err := r.PodDevices(ctx)
+	if err != nil {
+		return ""
+	}
+	pods := PodsOnFaultyDevices(held, report.Devices, report.Faulty)
+	if pods == nil {
+		pods = []string{}
+	}
+	out, err := json.Marshal(pods)
+	if err != nil {
+		return ""
+	}
+	return string(out)
 }
 
 // HandleActions runs the node-local action of any NodeRemediation that is

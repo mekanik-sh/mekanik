@@ -71,6 +71,13 @@ func main() {
 	runner := &agent.Runner{Checks: built}
 	reporter := &agent.Reporter{Client: c, NodeName: nodeName, Actions: cfg.Actions, Now: time.Now,
 		OnReset: runner.DevicesReset}
+	switch cfg.PodResourcesSocket {
+	case "off":
+	case "":
+		reporter.PodDevices = agent.KubeletPodDevices(agent.DefaultPodResourcesSocket)
+	default:
+		reporter.PodDevices = agent.KubeletPodDevices(cfg.PodResourcesSocket)
+	}
 	log.Info("Starting", "node", nodeName, "checks", len(built), "interval", cfg.Interval.Duration, "gpuModel", gpuModel)
 
 	cycle := func() {

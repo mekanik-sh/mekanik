@@ -8,6 +8,10 @@ data:
     # Check cycle. Every check fails closed: an error, a timeout or a missing
     # tool marks its conditions unhealthy.
     interval: 30s
+    # Where the kubelet says which pod holds which GPU. With it, KillPods
+    # deletes only the pods on the faulty GPU. "off" disables the lookup and
+    # KillPods deletes every pod on the node that holds a device.
+    # podResourcesSocket: /var/lib/kubelet/pod-resources/kubelet.sock
     checks:
     # GPU presence, uncorrectable memory errors and temperature. Memory covers
     # ECC errors, pending page retirement (up to V100) and row remapping that

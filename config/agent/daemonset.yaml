@@ -59,6 +59,11 @@ spec:
           mountPath: /etc/mekanik
         - name: state
           mountPath: /var/lib/mekanik
+        # The kubelet's record of which pod holds which device, so KillPods can
+        # spare pods that are not on the faulty GPU.
+        - name: pod-resources
+          mountPath: /var/lib/kubelet/pod-resources
+          readOnly: true
       volumes:
       - name: config
         configMap:
@@ -66,4 +71,8 @@ spec:
       - name: state
         hostPath:
           path: /var/lib/mekanik
+          type: DirectoryOrCreate
+      - name: pod-resources
+        hostPath:
+          path: /var/lib/kubelet/pod-resources
           type: DirectoryOrCreate

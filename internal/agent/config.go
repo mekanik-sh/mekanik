@@ -20,9 +20,13 @@ type Config struct {
 	Interval metav1.Duration `json:"interval,omitempty"`
 	// GPUModel selects Xid family overrides. When empty the agent reads the
 	// node's nvidia.com/gpu.product label.
-	GPUModel string        `json:"gpuModel,omitempty"`
-	Checks   []CheckConfig `json:"checks"`
-	Actions  ActionsConfig `json:"actions,omitempty"`
+	GPUModel string `json:"gpuModel,omitempty"`
+	// PodResourcesSocket is the kubelet's pod-resources socket, used to find
+	// which pods hold a faulty device. Default DefaultPodResourcesSocket;
+	// "off" disables the lookup.
+	PodResourcesSocket string        `json:"podResourcesSocket,omitempty"`
+	Checks             []CheckConfig `json:"checks"`
+	Actions            ActionsConfig `json:"actions,omitempty"`
 }
 
 // CheckConfig configures one check. Type selects which fields apply.

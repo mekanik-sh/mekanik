@@ -593,12 +593,44 @@ var _ = Describe("GPU health controllers", func() {
 		Expect(stepRem(name, 1).Status.Phase).To(Equal(v1alpha1.PhaseReplaced))
 	})
 
+	It("kills only the pods on the faulty device when the agent names them", func() {
+		newPolicy(func(s *v1alpha1.RemediationPolicySpec) {
+			s.Conditions[0].Actions = []v1alpha1.ActionType{v1alpha1.ActionKillPods, v1alpha1.ActionReplace}
+		})
+		name := newNode("a")
+		onFaulty := newPod("on-faulty", name, true)
+		onHealthy := newPod("on-healthy", name, true)
+		node := getNode(name)
+		metav1.SetMetaDataAnnotation(&node.ObjectMeta, health.AnnFaultyPods, `["default/`+onFaulty.Name+`"]`)
+		Expect(k8sClient.Update(ctx, node)).To(Succeed())
+		failNode(name)
+
+		Expect(stepRem(name, 2).Status.ActionState).To(Equal(v1alpha1.ActionWaiting))
+		Expect(podExists(onFaulty)).To(BeFalse(), "the pod on the faulty GPU is killed")
+		Expect(podExists(onHealthy)).To(BeTrue(), "a pod on a healthy GPU of the same node is spared")
+	})
+
+	It("kills every pod holding a device when the faulty-pods annotation is unreadable", func() {
+		newPolicy(func(s *v1alpha1.RemediationPolicySpec) {
+			s.Conditions[0].Actions = []v1alpha1.ActionType{v1alpha1.ActionKillPods, v1alpha1.ActionReplace}
+		})
+		name := newNode("a")
+		pod := newPod("train", name, true)
+		node := getNode(name)
+		metav1.SetMetaDataAnnotation(&node.ObjectMeta, health.AnnFaultyPods, "not json")
+		Expect(k8sClient.Update(ctx, node)).To(Succeed())
+		failNode(name)
+
+		stepRem(name, 2)
+		Expect(podExists(pod)).To(BeFalse())
+	})
+
 	It("marks killed pods as disrupted by the platform", func() {
 		name := newNode("a")
 		pod := newPod("train", name, true)
 		pod.Finalizers = []string{"test.mekanik-sh.github.io/hold"}
 		Expect(k8sClient.Update(ctx, pod)).To(Succeed())
-		killed, err := remediation.KillAcceleratorPods(ctx, k8sClient, k8sClient, name)
+		killed, err := remediation.KillAcceleratorPods(ctx, k8sClient, k8sClient, name, nil)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(killed).To(Equal(1))
 

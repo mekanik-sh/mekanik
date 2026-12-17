@@ -80,8 +80,11 @@ func isExtended(name corev1.ResourceName) bool {
 }
 
 // KillAcceleratorPods deletes the movable pods on the node that hold a device,
-// marking each as disrupted by the platform first. It returns how many it deleted.
-func KillAcceleratorPods(ctx context.Context, c client.Client, reader client.Reader, nodeName string) (int, error) {
+// marking each as disrupted by the platform first. With only set it spares
+// the pods that are not in it ("namespace/name"), except those with a DRA
+// claim, whose device is not known. It returns how many it deleted.
+func KillAcceleratorPods(ctx context.Context, c client.Client, reader client.Reader, nodeName string,
+	only map[string]bool) (int, error) {
 	pods, err := podsOnNode(ctx, reader, nodeName)
 	if err != nil {
 		return 0, err
@@ -90,6 +93,9 @@ func KillAcceleratorPods(ctx context.Context, c client.Client, reader client.Rea
 	for i := range pods {
 		pod := &pods[i]
 		if !movable(pod) || !UsesAccelerator(pod) || pod.DeletionTimestamp != nil {
+			continue
+		}
+		if only != nil && !only[pod.Namespace+"/"+pod.Name] && len(pod.Spec.ResourceClaims) == 0 {
 			continue
 		}
 		if err := markDisrupted(ctx, c, pod, "Deleted to clear a device fault on node "+nodeName); err != nil {

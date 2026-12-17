@@ -96,7 +96,6 @@ func (r *NodeRemediationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 
 func (r *NodeRemediationReconciler) step(ctx context.Context, rem *v1alpha1.NodeRemediation,
 	policy *v1alpha1.RemediationPolicy, policyGone bool, now time.Time) (ctrl.Result, error) {
-	log := logf.FromContext(ctx)
 
 	node := &corev1.Node{}
 	if err := r.Get(ctx, types.NamespacedName{Name: rem.Spec.NodeName}, node); err != nil {
@@ -137,20 +136,9 @@ func (r *NodeRemediationReconciler) step(ctx context.Context, rem *v1alpha1.Node
 		st.ActionStartedAt = &metav1.Time{Time: now}
 		switch action {
 		case v1alpha1.ActionKillPods:
-			// Nil when the agent could not tell which pods are on the faulty
-			// devices; every pod that holds a device is then killed.
-			only, scoped := health.FaultyPods(node)
-			killed, err := remediation.KillAcceleratorPods(ctx, r.Client, r.APIReader, node.Name, only)
-			if err != nil {
+			if err := r.killPods(ctx, rem, node); err != nil {
 				return ctrl.Result{}, err
 			}
-			which := "holding devices"
-			if scoped {
-				which = "on the faulty devices"
-			}
-			log.Info("Killed accelerator pods", "node", node.Name, "pods", killed, "scoped", scoped)
-			r.Recorder.Eventf(node, rem, corev1.EventTypeWarning, "KillPods", "KillPods",
-				"Deleted %d pod(s) %s to clear %s", killed, which, rem.Spec.ConditionType)
 			st.ActionState = v1alpha1.ActionWaiting
 		case v1alpha1.ActionResetGPU:
 			r.Recorder.Eventf(node, rem, corev1.EventTypeWarning, "ResetGPU", "ResetGPU",
@@ -254,6 +242,24 @@ func (r *NodeRemediationReconciler) replace(ctx context.Context, rem *v1alpha1.N
 	}
 	r.finish(rem, node, v1alpha1.PhaseReplaced, "Replaced", "node handed to replace strategy "+string(strategy), now)
 	return ctrl.Result{}, nil
+}
+
+// killPods deletes the pods on the node's faulty devices, or every pod that
+// holds a device when the agent could not tell which those are.
+func (r *NodeRemediationReconciler) killPods(ctx context.Context, rem *v1alpha1.NodeRemediation, node *corev1.Node) error {
+	only, scoped := health.FaultyPods(node)
+	killed, err := remediation.KillAcceleratorPods(ctx, r.Client, r.APIReader, node.Name, only)
+	if err != nil {
+		return err
+	}
+	which := "holding devices"
+	if scoped {
+		which = "on the faulty devices"
+	}
+	logf.FromContext(ctx).Info("Killed accelerator pods", "node", node.Name, "pods", killed, "scoped", scoped)
+	r.Recorder.Eventf(node, rem, corev1.EventTypeWarning, "KillPods", "KillPods",
+		"Deleted %d pod(s) %s to clear %s", killed, which, rem.Spec.ConditionType)
+	return nil
 }
 
 func (r *NodeRemediationReconciler) quarantine(ctx context.Context, uuid string, rem *v1alpha1.NodeRemediation, now time.Time) error {

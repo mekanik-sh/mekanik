@@ -82,25 +82,6 @@ To fit it to your cluster, download `install.yaml` and edit before applying:
 
 To uninstall, `kubectl delete` the same two files, policy first.
 
-### Build it yourself
-
-Needs Go 1.26+ and Docker.
-
-```sh
-make docker-build docker-push IMG=<registry>/mekanik:<tag> AGENT_IMG=<registry>/mekanik-agent:<tag>
-make deploy IMG=<registry>/mekanik:<tag> AGENT_IMG=<registry>/mekanik-agent:<tag>
-```
-
-Maintainers: pushing a tag such as `v0.1.0` runs the release workflow, which
-publishes both images to `ghcr.io` and attaches `install.yaml` to the release.
-
-To try it on a cluster without GPUs (kind, minikube), use `make deploy-e2e`.
-The agent then reports whatever `/var/lib/mekanik/fake.json` on each node says:
-
-```sh
-docker exec <kind-node> sh -c 'echo "{\"GPUXidError\": {\"healthy\": false}}" > /var/lib/mekanik/fake.json'
-```
-
 ## Policy
 
 See [the sample](config/samples/mekanik_v1alpha1_remediationpolicy.yaml) for

@@ -50,6 +50,18 @@ spec:
       #             operator: In
       #             values:
       #               - linux
+      # The controller must keep running on nodes Mekanik itself holds back:
+      # in a cluster where every node is a GPU node it has nowhere else to go.
+      tolerations:
+      - key: mekanik-sh.github.io/unvalidated
+        operator: Exists
+        effect: NoSchedule
+      - key: mekanik-sh.github.io/problem
+        operator: Exists
+        effect: NoSchedule
+      - key: mekanik-sh.github.io/failed
+        operator: Exists
+        effect: NoSchedule
       securityContext:
         # Projects are configured by default to adhere to the "restricted" Pod Security Standards.
         # This ensures that deployments meet the highest security requirements for Kubernetes.

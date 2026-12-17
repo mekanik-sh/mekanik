@@ -14,9 +14,11 @@ It follows the design Netflix described in
 AWS or NVIDIA, so it runs on any cluster.
 
 > **Status: beta.** The controller and agent are covered by automated tests,
-> including an end-to-end run on a kind cluster, but have not yet been run on
-> real GPU hardware. Start with `dryRun: true`, and expect the API
-> (`v1alpha1`) to change. See [what is and is not verified](#what-is-and-is-not-verified).
+> including an end-to-end run on a kind cluster, and the checks, dry run,
+> pod kill, drain and release have run against one real GPU (an RTX 4000 Ada).
+> GPU reset and reboot have not run on real hardware. Start with
+> `dryRun: true`, and expect the API (`v1alpha1`) to change.
+> See [what is and is not verified](#what-is-and-is-not-verified).
 
 ## What it does
 
@@ -174,6 +176,7 @@ with nodes that register with the startup taint unless you intend them to wait.
 
 ### Startup validation
 
+Startup validation is on when the policy has a `startup` section.
 New nodes must register with the startup taint; the controller cannot add it
 without a race against the scheduler.
 
@@ -184,6 +187,28 @@ without a race against the scheduler.
 The taint is removed when every condition in the policy has been reported
 healthy, the agent has completed `requiredHealthyCycles` consecutive healthy
 cycles, and no device on the node is quarantined.
+
+The controller tolerates Mekanik's own taints, so it can run in a cluster
+where every node starts out tainted. A startup taint under another
+`taintKey` needs a matching toleration on the controller Deployment.
+
+### Quarantined devices
+
+When a node goes through `Replace`, the GPUs blamed for the fault are recorded
+by UUID:
+
+```sh
+kubectl get quarantineddevices
+```
+
+A node that presents a quarantined GPU keeps its startup taint, so a faulty
+card cannot rejoin the pool in a new node. The record is never removed
+automatically, also not when the node heals. Once the card is repaired, or
+the fault turned out not to be the card's, delete the record:
+
+```sh
+kubectl delete quarantineddevice <name>
+```
 
 ### Retrying killed pods without blaming the application
 
@@ -229,6 +254,25 @@ Things to set for your own nodes:
 - **`metrics` rules** only for metrics your GPUs export. A missing metric
   fails its rule; the row-remap metric does not exist on V100 and older.
 
+### Using DCGM
+
+If the nodes already run dcgm-exporter (it comes with the NVIDIA GPU
+Operator), the `metrics` check can read it in addition to, or instead of,
+`nvidia-smi`:
+
+```yaml
+- name: dcgm
+  type: metrics
+  url: http://127.0.0.1:9400/metrics
+  rules:
+  - {metric: DCGM_FI_DEV_GPU_TEMP, condition: GPUThermal, max: 90}
+  - {metric: DCGM_FI_DEV_ROW_REMAP_FAILURE, condition: GPUMemoryError, max: 0}
+```
+
+The agent uses the host network, so `127.0.0.1` reaches an exporter that
+listens on the node. If the exporter is down the check fails closed, like
+every other check.
+
 ### Agent permissions
 
 The agent runs privileged on the node. In the cluster it may only change its
@@ -266,12 +310,42 @@ current kubectl context is not changed.
 Covered by automated tests: the controller logic (taint and release,
 toleration window, disruption cap, action ladder, drain with
 PodDisruptionBudgets, startup validation, quarantine), the agent's
-fail-closed runner, and each check against recorded output.
+fail-closed runner, and each check against recorded output. An end-to-end
+test runs the whole loop on a kind cluster.
 
-Not yet run against real hardware: `nvidia-smi` and Xid checks on a live GPU
-node, the network check on EFA or InfiniBand, GPU reset, reboot, and the
-Karpenter and Cluster API replace strategies against real installations. Run
-with `dryRun: true` on a real cluster first.
+Run on real hardware, once, on a single NVIDIA RTX 4000 SFF Ada (driver 550)
+with v0.2.0:
+
+- the `nvidia-smi` check, including the row-remapping query, and the kernel
+  log check reporting a healthy GPU with no false alarm;
+- an over-temperature fault from the card's real temperature, and a missing
+  GPU from `expectedCount`;
+- dry run, `KillPods`, drain, isolation with strategy `None`, quarantine of
+  the card's UUID, startup validation and automatic release.
+
+[hack/real-gpu-test.md](hack/real-gpu-test.md) describes how to repeat this
+on one machine without disturbing other work on it.
+
+Not yet run against real hardware: a real Xid from a failing GPU, the
+network check on EFA or InfiniBand, GPU reset, reboot, more than one GPU per
+node, and the Karpenter and Cluster API replace strategies against real
+installations. Run with `dryRun: true` on a real cluster first.
+
+## Mekanik or NVSentinel
+
+[NVSentinel](https://github.com/NVIDIA/NVSentinel) is NVIDIA's open-source
+GPU fault detection and remediation system for Kubernetes. It is far more
+proven (NVIDIA runs it on clusters with tens of thousands of GPUs), detects
+more through DCGM and cloud maintenance events, and can drain only the pods on
+the failed GPU. It needs the NVIDIA GPU Operator with DCGM and, by default,
+cert-manager and a database. For a large NVIDIA fleet that already runs the
+GPU Operator, use NVSentinel.
+
+Mekanik is for the other end: small clusters, bare metal and labs that want
+GPU node repair without that stack. It is one manifest with two components,
+needs only `nvidia-smi` on the node, waits a per-fault tolerance window before
+acting, limits how many nodes are under repair at once without a breaker to
+reset by hand, and shows a dry-run plan before it changes anything.
 
 ## Not included
 

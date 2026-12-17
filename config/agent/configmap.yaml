@@ -45,6 +45,18 @@ data:
       # - match: "H100"         # substring of the node's nvidia.com/gpu.product label
       #   fatal: []
       #   ignore: []
+    # Known-answer test: each GPU computes four million values the CPU can
+    # also work out, and a GPU that returns a different one is blamed. It
+    # catches a GPU that computes wrongly without reporting any error. Writes
+    # GPUComputeError. It runs when the agent starts and then every "every",
+    # takes 32 MiB of GPU memory for well under a second, and skips a GPU
+    # that would be left with less than 256 MiB free. It needs the driver's
+    # libcuda.so.1 on the host. Off until you uncomment it.
+    # - name: gpu-test
+    #   type: gpu-test
+    #   every: 1h
+    #   # {self} is the agent image as the host sees it. The default command:
+    #   # command: ["nsenter", "-t", "1", "-m", "--", "{self}/gputest"]
     # High-speed network links. Writes NetworkAdapterDegraded.
     # - name: fabric
     #   type: network

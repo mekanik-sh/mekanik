@@ -26,6 +26,12 @@ spec:
     # even if each episode is shorter than the toleration.
     flapThreshold: 3
     flapWindow: 1h
+  # A GPU that returned a wrong answer to the known-answer test. Needs the
+  # gpu-test check enabled in the agent's ConfigMap; remove this rule otherwise,
+  # or the condition counts as missing.
+  # - type: GPUComputeError
+  #   tolerationDuration: 0s
+  #   actions: [KillPods, Replace]
   # A GPU that works but slowly: narrow PCIe link, or slowed by the driver.
   - type: GPUDegraded
     tolerationDuration: 30m

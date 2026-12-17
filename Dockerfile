@@ -12,12 +12,16 @@ COPY go.sum go.sum
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -o manager ./cmd/main.go && \
-    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -o agent ./cmd/agent
+    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -o agent ./cmd/agent && \
+    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -o gputest ./cmd/gputest
 
 # The agent needs nsenter (util-linux) to run nvidia-smi and reboot in the
 # host's namespaces, so it cannot use a distroless base.
 FROM debian:stable-slim AS agent
 COPY --from=builder /workspace/agent /agent
+# The known-answer GPU test. The agent runs it in the host's namespaces, where
+# the NVIDIA driver's libraries are.
+COPY --from=builder /workspace/gputest /gputest
 ENTRYPOINT ["/agent"]
 
 FROM gcr.io/distroless/static:nonroot AS manager

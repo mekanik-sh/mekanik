@@ -3,6 +3,7 @@ package checks
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -407,5 +408,77 @@ func TestNormalizePCI(t *testing.T) {
 		if got := NormalizePCI(in); got != want {
 			t.Errorf("NormalizePCI(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestGPUTest(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "gputest")
+	calls := filepath.Join(dir, "calls")
+	write := func(report string, exit int) {
+		body := fmt.Sprintf("#!/bin/sh\necho x >> %s\necho 'driver noise'\necho '%s'\nexit %d\n", calls, report, exit)
+		if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ran := func() int {
+		data, _ := os.ReadFile(calls)
+		return strings.Count(string(data), "x")
+	}
+	now := time.Now()
+	g := &GPUTest{CheckName: "t", Condition: ConditionGPUComputeError, Command: []string{script}, Every: time.Hour,
+		Now: func() time.Time { return now }}
+	run := func() Result {
+		t.Helper()
+		res, err := g.Run(context.Background())
+		if err != nil || len(res) != 1 {
+			t.Fatalf("run: %v %v", res, err)
+		}
+		return res[0]
+	}
+
+	write(`{"gpus":[{"index":0,"uuid":"GPU-a","status":"ok"},{"index":1,"uuid":"GPU-b","status":"ok"}]}`, 0)
+	if r := run(); !r.Healthy || !strings.Contains(r.Message, "2 GPU(s) returned the right answer") {
+		t.Fatalf("all ok: %+v", r)
+	}
+	// Within the hour the test is not run again, whatever it would now say.
+	write(`{"gpus":[{"index":0,"uuid":"GPU-a","status":"ok"},{"index":1,"uuid":"GPU-b","status":"mismatch","detail":"1 of 8 values are wrong"}]}`, 1)
+	now = now.Add(30 * time.Minute)
+	if r := run(); !r.Healthy || ran() != 1 {
+		t.Fatalf("must repeat the last result between runs: %+v, ran %d", r, ran())
+	}
+	now = now.Add(31 * time.Minute)
+	r := run()
+	if r.Healthy || r.Reason != "WrongResult" || len(r.FaultyDevices) != 1 || r.FaultyDevices[0] != "GPU-b" ||
+		!strings.Contains(r.Message, "GPU-b: 1 of 8 values are wrong") {
+		t.Fatalf("a wrong answer must blame only that GPU: %+v", r)
+	}
+
+	// No memory for the test says nothing about the GPU; it is tried again soon.
+	write(`{"gpus":[{"index":0,"uuid":"GPU-a","status":"skipped","detail":"10 MiB free"}]}`, 0)
+	now = now.Add(time.Hour)
+	if r := run(); !r.Healthy || !strings.Contains(r.Message, "not tested: GPU-a: 10 MiB free") {
+		t.Fatalf("skipped: %+v", r)
+	}
+	before := ran()
+	now = now.Add(skippedRetry + time.Second)
+	run()
+	if ran() != before+1 {
+		t.Fatal("a skipped test must be retried after five minutes, not an hour")
+	}
+
+	// A test that cannot run at all fails closed, and is not remembered.
+	write(`{"error":"loading libcuda.so.1: not found","gpus":[]}`, 2)
+	now = now.Add(time.Hour)
+	if _, err := g.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "libcuda") {
+		t.Fatalf("want an error naming the cause, got %v", err)
+	}
+	write("", 0)
+	if _, err := g.Run(context.Background()); err == nil {
+		t.Fatal("no report must be an error")
+	}
+	g.Command = []string{filepath.Join(dir, "missing")}
+	if _, err := g.Run(context.Background()); !errors.Is(err, ErrDependencyMissing) {
+		t.Fatalf("a missing test program must be ErrDependencyMissing, got %v", err)
 	}
 }

@@ -115,9 +115,10 @@ lint-config: golangci-lint ## Verify golangci-lint linter configuration
 ##@ Build
 
 .PHONY: build
-build: manifests generate fmt vet ## Build manager and agent binaries.
+build: manifests generate fmt vet ## Build the manager, agent and GPU test binaries.
 	go build -o bin/manager cmd/main.go
 	go build -o bin/agent ./cmd/agent
+	go build -o bin/gputest ./cmd/gputest
 
 .PHONY: run
 run: manifests generate fmt vet ## Run a controller from your host.

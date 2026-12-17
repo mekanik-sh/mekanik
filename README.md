@@ -282,6 +282,7 @@ Configured in the agent ConfigMap. Each check has a `timeout` (default 20s).
 | `xid` | `GPUXidError` | Fatal Xid and SXid codes read from `/dev/kmsg`, so they are seen even when the driver tooling hangs. A fatal code stays on its GPU until the agent resets that GPU or the node reboots. The fatal list is yours to tune, with per-model overrides. |
 | `network` | `NetworkAdapterDegraded` (configurable) | Count of interfaces up and RDMA ports active (EFA, InfiniBand, RoCE). |
 | `metrics` | per rule | Thresholds on a Prometheus endpoint such as dcgm-exporter. |
+| `gpu-test` | `GPUComputeError` | Known-answer test: each GPU computes values the CPU can also work out, and a GPU that returns a different one is blamed. Off by default (below). |
 | `exec` | configurable | Any command; exit 0 is healthy. Use this for other vendors' accelerators or site-specific tests. |
 | `fake` | configurable | Reads results from a JSON file. For tests. |
 
@@ -301,6 +302,48 @@ Things to set for your own nodes:
   `missingConditionGrace`.
 - **`metrics` rules** only for metrics your GPUs export. A missing metric
   fails its rule; the row-remap metric does not exist on V100 and older.
+
+### Known-answer test
+
+A GPU can return wrong results without reporting any error: no Xid, no ECC
+count, nothing in `nvidia-smi`. The job trains on garbage or fails later with
+a NaN, and nothing points at the card. The `gpu-test` check looks for this
+directly. Each GPU computes four million 64-bit values that depend only on
+their position and a seed; the agent computes the same values on the CPU and
+compares all of them. One wrong bit sets `GPUComputeError` on the node and
+names the GPU:
+
+```
+GPUComputeError=True  WrongResult: known-answer test at 2026-12-17T10:00:00Z:
+  GPU-23951615-...: 1 of 4194304 values are wrong; first at index 2097152:
+  got 0xf2e00d171334c2e6, want 0xf2e00d171336c2e6
+```
+
+It runs when the agent starts, so it is part of startup validation, and then
+every hour (`every`). A run takes 32 MiB of GPU memory for well under a
+second. A GPU that would be left with less than 256 MiB free is skipped and
+tried again five minutes later; the condition's message says so, and a
+skipped GPU is not treated as faulty.
+
+To turn it on, uncomment the `gpu-test` check in the `mekanik-agent-config`
+ConfigMap and add a rule to the policy:
+
+```yaml
+conditions:
+- type: GPUComputeError
+  tolerationDuration: 0s
+  actions: [KillPods, Replace]
+```
+
+The test program is in the agent image and talks to the driver's own
+`libcuda.so.1`, so the node needs the NVIDIA driver and nothing else: no CUDA
+toolkit and no extra container. It can also be run by hand on any machine
+with the driver; `--inject-fault` flips one bit of the result to show that a
+wrong answer is caught.
+
+What it does not do: it exercises the GPU's compute path and 32 MiB of its
+memory, not all of its memory, so it is not a memory scan, and a fault that
+appears only under sustained load or heat can pass a one-second test.
 
 ### What a healthy condition was based on
 
@@ -384,6 +427,12 @@ with v0.2.0:
 - dry run, `KillPods`, drain, isolation with strategy `None`, quarantine of
   the card's UUID, startup validation and automatic release.
 
+With v0.4.0 and later on the same card: the slow-GPU check, the coverage
+messages and the held-node status; and the known-answer test, which returned
+the right answer for every value, caught an injected one-bit fault, and
+skipped cleanly when told to leave more memory free than the card had. The
+card is healthy, so the test has never seen a real wrong answer.
+
 [hack/real-gpu-test.md](hack/real-gpu-test.md) describes how to repeat this
 on one machine without disturbing other work on it.
 
@@ -407,7 +456,8 @@ Mekanik is for the other end: small clusters, bare metal and labs that want
 GPU node repair without that stack. It is one manifest with two components,
 needs only `nvidia-smi` on the node, waits a per-fault tolerance window before
 acting, limits how many nodes are under repair at once without a breaker to
-reset by hand, and shows a dry-run plan before it changes anything.
+reset by hand, shows a dry-run plan before it changes anything, and can test
+that each GPU still computes correctly rather than only read its error counters.
 
 ## Not included
 

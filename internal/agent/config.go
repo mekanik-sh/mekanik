@@ -6,6 +6,7 @@ package agent
 import (
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -32,7 +33,7 @@ type Config struct {
 // CheckConfig configures one check. Type selects which fields apply.
 type CheckConfig struct {
 	Name string `json:"name"`
-	// Type is one of nvidia-smi, xid, network, exec, metrics, fake.
+	// Type is one of nvidia-smi, xid, network, exec, metrics, gpu-test, fake.
 	Type string `json:"type"`
 	// Timeout for one run; default 20s. A check that overruns is unhealthy.
 	Timeout metav1.Duration `json:"timeout,omitempty"`
@@ -65,6 +66,11 @@ type CheckConfig struct {
 	// metrics
 	URL   string              `json:"url,omitempty"`
 	Rules []checks.MetricRule `json:"rules,omitempty"`
+
+	// gpu-test: how often the test runs; default 1h. In Command, "{self}" is
+	// replaced by the agent container's root as the host sees it, so the test
+	// program in the agent image can be run in the host's namespaces.
+	Every metav1.Duration `json:"every,omitempty"`
 
 	// fake
 	Conditions []string `json:"conditions,omitempty"`
@@ -171,6 +177,22 @@ func BuildChecks(cfg *Config, gpuModel string) ([]TimedCheck, error) {
 				}
 			}
 			check = &checks.Metrics{CheckName: c.Name, URL: c.URL, Rules: c.Rules}
+		case "gpu-test":
+			cmd := c.Command
+			if len(cmd) == 0 {
+				cmd = []string{"nsenter", "-t", "1", "-m", "--", "{self}/gputest"}
+			}
+			self := fmt.Sprintf("/proc/%d/root", os.Getpid())
+			resolved := make([]string, len(cmd))
+			for i, arg := range cmd {
+				resolved[i] = strings.ReplaceAll(arg, "{self}", self)
+			}
+			every := c.Every.Duration
+			if every == 0 {
+				every = time.Hour
+			}
+			check = &checks.GPUTest{CheckName: c.Name, Condition: orDefault(c.Condition, checks.ConditionGPUComputeError),
+				Command: resolved, Every: every}
 		case "fake":
 			if c.Path == "" || len(c.Conditions) == 0 {
 				return nil, fmt.Errorf("check %q: fake needs path and conditions", c.Name)
@@ -182,6 +204,9 @@ func BuildChecks(cfg *Config, gpuModel string) ([]TimedCheck, error) {
 		timeout := c.Timeout.Duration
 		if timeout == 0 {
 			timeout = 20 * time.Second
+			if c.Type == "gpu-test" {
+				timeout = 2 * time.Minute
+			}
 		}
 		out = append(out, TimedCheck{Check: check, Timeout: timeout})
 	}

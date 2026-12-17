@@ -63,7 +63,8 @@ func main() {
 	flag.UintVar(&opts.rounds, "rounds", 64, "mixing rounds per value")
 	flag.Uint64Var(&opts.seed, "seed", 0, "seed; 0 picks one from the clock")
 	flag.Uint64Var(&opts.keepFreeMiB, "keep-free-mib", 256, "skip a GPU rather than leave it less free memory than this")
-	flag.BoolVar(&opts.injectFault, "inject-fault", false, "flip one bit of the result before checking it, to prove a wrong answer is caught")
+	flag.BoolVar(&opts.injectFault, "inject-fault", false,
+		"flip one bit of the result before checking it, to prove a wrong answer is caught")
 	flag.Parse()
 	if opts.seed == 0 {
 		opts.seed = uint64(time.Now().UnixNano())
@@ -189,7 +190,9 @@ func testGPU(index int, opts options) gputest.GPUResult {
 	}
 
 	n, seed, rounds := opts.elements, opts.seed, uint32(opts.rounds)
-	params := [4]unsafe.Pointer{unsafe.Pointer(&buffer), unsafe.Pointer(&n), unsafe.Pointer(&seed), unsafe.Pointer(&rounds)}
+	params := [4]unsafe.Pointer{
+		unsafe.Pointer(&buffer), unsafe.Pointer(&n), unsafe.Pointer(&seed), unsafe.Pointer(&rounds),
+	}
 	grid := uint32((opts.elements + blockSize - 1) / blockSize)
 	start := time.Now()
 	if rc := cuLaunchKernel(function, grid, 1, 1, blockSize, 1, 1, 0, 0, unsafe.Pointer(&params[0]), nil); rc != 0 {

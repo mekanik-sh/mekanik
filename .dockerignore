@@ -12,3 +12,6 @@
 # Re-include Go module files
 !go.mod
 !go.sum
+
+# The compiled GPU kernel that cmd/gputest embeds
+!internal/gputest/kernel.ptx

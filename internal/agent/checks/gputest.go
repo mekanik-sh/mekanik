@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -67,9 +68,8 @@ func (g *GPUTest) Run(ctx context.Context) ([]Result, error) {
 
 // parseGPUTest reads the report, which is the last line of output that is JSON.
 func parseGPUTest(out string) (*gputest.Report, error) {
-	lines := strings.Split(strings.TrimSpace(out), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		line := strings.TrimSpace(lines[i])
+	for _, line := range slices.Backward(strings.Split(strings.TrimSpace(out), "\n")) {
+		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, "{") {
 			continue
 		}

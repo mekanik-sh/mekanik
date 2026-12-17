@@ -466,7 +466,7 @@ var _ = Describe("GPU health controllers", func() {
 		name := newNode("a")
 		setCondition(name, false)
 		stamp := func(ago ...time.Duration) {
-			var times []string
+			times := make([]string, 0, len(ago))
 			for _, d := range ago {
 				times = append(times, `"`+clk.Now().Add(-d).UTC().Format(time.RFC3339)+`"`)
 			}

@@ -81,7 +81,7 @@ func (r *Reporter) Publish(ctx context.Context, report Report) error {
 			status = corev1.ConditionFalse
 		}
 		if existing := health.FindCondition(node, res.Condition); !res.Healthy && (existing == nil || existing.Status != status) {
-			turnedBad[res.Condition] = append(turnedBad[res.Condition], now.Time.UTC())
+			turnedBad[res.Condition] = append(turnedBad[res.Condition], now.UTC())
 		}
 		cond := corev1.NodeCondition{
 			Type: corev1.NodeConditionType(res.Condition), Status: status,

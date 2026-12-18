@@ -348,8 +348,7 @@ appears only under sustained load or heat can pass a one-second test.
 ### Burn-in for new servers
 
 The same test program has a burn-in mode for accepting hardware before it
-takes work, for example a server about to go into an immersion tank or be
-handed to a customer. It needs only the NVIDIA driver on the machine, not
+takes work, for example a new or repaired server before it joins a cluster. It needs only the NVIDIA driver on the machine, not
 Kubernetes:
 
 ```sh

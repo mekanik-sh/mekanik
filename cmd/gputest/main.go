@@ -1,10 +1,16 @@
 // gputest runs a known-answer computation on every NVIDIA GPU and checks the
-// result on the CPU. It prints a JSON report and exits 0 when no GPU returned
-// a wrong value, 1 when one did or its test failed, 2 when the test could
-// not run at all.
+// result on the CPU.
+//
+// Without --duration it runs once, prints a JSON report and exits 0 when no
+// GPU returned a wrong value, 1 when one did or its test failed, 2 when the
+// test could not run at all. The node agent uses it this way.
+//
+// With --duration it is a burn-in: every GPU is loaded for that long, each
+// computation is done twice in different memory and compared, and a report
+// per GPU is printed. Use it to accept new servers before they take work.
 //
 // It talks to the driver's own library (libcuda.so.1), so it needs nothing
-// installed beyond the NVIDIA driver. The node agent runs it on the host.
+// installed beyond the NVIDIA driver.
 package main
 
 import (
@@ -65,7 +71,19 @@ func main() {
 	flag.Uint64Var(&opts.keepFreeMiB, "keep-free-mib", 256, "skip a GPU rather than leave it less free memory than this")
 	flag.BoolVar(&opts.injectFault, "inject-fault", false,
 		"flip one bit of the result before checking it, to prove a wrong answer is caught")
+	burn := burnOptions{}
+	flag.DurationVar(&burn.duration, "duration", 0,
+		"burn-in: load every GPU for this long (for example 1h) and print a report; 0 runs the short test once")
+	flag.Uint64Var(&burn.memoryMiB, "memory-mib", 0,
+		"burn-in: GPU memory to test per GPU; 0 uses four fifths of what is free beyond --keep-free-mib")
+	flag.DurationVar(&burn.launch, "launch", 2*time.Second,
+		"burn-in: how long one computation should keep the GPU busy; shorter leaves more room for other work on the GPU")
+	asJSON := flag.Bool("json", false, "burn-in: print the report as JSON")
 	flag.Parse()
+	if burn.duration > 0 {
+		burn.keepFreeMiB, burn.injectFault = opts.keepFreeMiB, opts.injectFault
+		os.Exit(runBurnIn(*library, burn, *asJSON))
+	}
 	if opts.seed == 0 {
 		opts.seed = uint64(time.Now().UnixNano())
 	}
@@ -90,6 +108,30 @@ func main() {
 	out, _ := json.Marshal(report)
 	fmt.Println(string(out))
 	os.Exit(code)
+}
+
+func runBurnIn(library string, opts burnOptions, asJSON bool) int {
+	report := &gputest.BurnReport{Started: time.Now(), Duration: "0s", GPUs: []gputest.BurnGPU{}}
+	if err := load(library); err != nil {
+		report.Error = err.Error()
+	} else if n, err := deviceCount(); err != nil {
+		report.Error = err.Error()
+	} else {
+		report = burnIn(n, opts)
+	}
+	if asJSON {
+		out, _ := json.Marshal(report)
+		fmt.Println(string(out))
+	} else {
+		fmt.Print(report.Text())
+	}
+	switch {
+	case report.Error != "":
+		return 2
+	case report.Failed():
+		return 1
+	}
+	return 0
 }
 
 func load(library string) error {
@@ -125,6 +167,29 @@ func deviceCount() (int, error) {
 	return int(n), nil
 }
 
+// describe returns a GPU's device handle, UUID as nvidia-smi prints it, and name.
+func describe(index int) (int32, string, string, int32) {
+	var device int32
+	if rc := cuDeviceGet(&device, int32(index)); rc != 0 {
+		return 0, "", "", rc
+	}
+	uuid, name := "", ""
+	var raw [16]byte
+	if rc := cuDeviceGetUUID(&raw, device); rc == 0 {
+		uuid = fmt.Sprintf("GPU-%x-%x-%x-%x-%x", raw[0:4], raw[4:6], raw[6:8], raw[8:10], raw[10:16])
+	}
+	buf := make([]byte, 96)
+	if rc := cuDeviceGetName(&buf[0], int32(len(buf)), device); rc == 0 {
+		for i, b := range buf {
+			if b == 0 {
+				name = string(buf[:i])
+				break
+			}
+		}
+	}
+	return device, uuid, name, 0
+}
+
 func testGPU(index int, opts options) gputest.GPUResult {
 	res := gputest.GPUResult{Index: index, Status: gputest.StatusError}
 	fail := func(what string, rc int32) gputest.GPUResult {
@@ -134,23 +199,11 @@ func testGPU(index int, opts options) gputest.GPUResult {
 		}
 		return res
 	}
-	var device int32
-	if rc := cuDeviceGet(&device, int32(index)); rc != 0 {
+	device, uuid, name, rc := describe(index)
+	if rc != 0 {
 		return fail("cuDeviceGet", rc)
 	}
-	var uuid [16]byte
-	if rc := cuDeviceGetUUID(&uuid, device); rc == 0 {
-		res.UUID = fmt.Sprintf("GPU-%x-%x-%x-%x-%x", uuid[0:4], uuid[4:6], uuid[6:8], uuid[8:10], uuid[10:16])
-	}
-	name := make([]byte, 96)
-	if rc := cuDeviceGetName(&name[0], int32(len(name)), device); rc == 0 {
-		for i, b := range name {
-			if b == 0 {
-				res.Name = string(name[:i])
-				break
-			}
-		}
-	}
+	res.UUID, res.Name = uuid, name
 
 	var ctx uintptr
 	if rc := cuCtxCreate(&ctx, 0, device); rc != 0 {

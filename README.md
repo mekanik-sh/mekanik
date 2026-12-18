@@ -345,6 +345,54 @@ What it does not do: it exercises the GPU's compute path and 32 MiB of its
 memory, not all of its memory, so it is not a memory scan, and a fault that
 appears only under sustained load or heat can pass a one-second test.
 
+### Burn-in for new servers
+
+The same test program has a burn-in mode for accepting hardware before it
+takes work, for example a server about to go into an immersion tank or be
+handed to a customer. It needs only the NVIDIA driver on the machine, not
+Kubernetes:
+
+```sh
+docker create --name mekanik-agent ghcr.io/mekanik-sh/mekanik-agent:v0.6.0
+docker cp mekanik-agent:/gputest ./gputest && docker rm mekanik-agent
+./gputest --duration 1h
+```
+
+Every GPU in the machine is loaded at the same time for the duration. Each
+pass computes new values twice, into two different areas of GPU memory,
+compares the two results in full, and checks a sample against the CPU. By
+default it tests four fifths of each GPU's free memory.
+
+```
+Mekanik GPU burn-in   started 2026-12-18T15:33:02Z   ran 21s
+
+GPU 0   NVIDIA RTX 4000 SFF Ada Generation   GPU-23951615-9d0a-588f-185b-800ca7083fe8
+  verdict         PASS
+  passes          9
+  memory tested   1024 MiB
+  values          603979776 computed twice and compared, 237420 of them checked against the CPU
+  wrong values    0
+  temperature     41C at start, 50C at peak
+  speed           927 ms per computation early, 924 ms late (+0%)
+  GPU busy        78% of the run
+
+Result: PASS
+```
+
+The exit status is 0 when every GPU passed, 1 when one returned a wrong value
+or failed, 2 when the test could not run. `--json` prints the report for a
+machine, `--memory-mib` and `--launch` limit how much memory and GPU time it
+takes when the GPU is shared, and `--inject-fault` corrupts one value to show
+what a failure looks like.
+
+How to read it: a transient fault (a bit that flips under heat or load) shows
+as the two results differing, and is caught wherever it happens. A GPU that
+computes the same wrong value both times is caught only where the CPU checks,
+which is a sample, on the reasoning that such a fault is not limited to a few
+values. "Speed" rising through the run means the GPU slowed as it warmed up.
+The output above is a 20-second run on a single healthy card; no burn-in has
+yet been run for hours, on a multi-GPU server, or on a card that fails.
+
 ### What a healthy condition was based on
 
 A GPU that cannot report a signal is not the same as a GPU that is fine. The

@@ -71,8 +71,9 @@ func fake(args []string) int {
 		if strings.Contains(faults, fmt.Sprintf("link%d", i)) {
 			width = 8
 		}
-		row := map[string]string{"index": fmt.Sprint(i), "uuid": uuid(i), "gpu_uuid": uuid(i), "serial": fmt.Sprintf("16500%d", i),
-			"name": "NVIDIA L40S", "pci.bus_id": fmt.Sprintf("00000000:0%d:00.0", i+1), "memory.total": "46068",
+		row := map[string]string{"index": fmt.Sprint(i), "uuid": uuid(i), "gpu_uuid": uuid(i),
+			"serial": fmt.Sprintf("16500%d", i),
+			"name":   "NVIDIA L40S", "pci.bus_id": fmt.Sprintf("00000000:0%d:00.0", i+1), "memory.total": "46068",
 			"vbios_version": "95.02", "driver_version": "570.1", "temperature.gpu": "50",
 			"ecc.errors.uncorrected.volatile.total": "0", "retired_pages.pending": "[N/A]",
 			"pcie.link.width.current": fmt.Sprint(width), "pcie.link.width.max": "16"}

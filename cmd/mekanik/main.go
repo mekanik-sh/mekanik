@@ -25,6 +25,9 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
+// nvidiaSmi is the driver's own tool, and the flag that replaces it.
+const nvidiaSmi = "nvidia-smi"
+
 // Exit codes of check.
 const (
 	exitPass       = 0
@@ -80,7 +83,7 @@ func commonFlags(fs *flag.FlagSet, o *options) {
 	fs.IntVar(&o.expectGPUs, "expect-gpus", 0, "how many GPUs the server should have; 0 does not check the count")
 	fs.IntVar(&o.maxTempC, "max-temp", 90, "temperature in Celsius at which a GPU fails")
 	fs.StringVar(&o.kernelLog, "kernel-log", "/dev/kmsg", "kernel log to read Xid errors from; needs root")
-	fs.Func("nvidia-smi", `how to run nvidia-smi, for example "/usr/bin/nvidia-smi"`, func(s string) error {
+	fs.Func(nvidiaSmi, `how to run nvidia-smi, for example "/usr/bin/nvidia-smi"`, func(s string) error {
 		if o.nvidiaSmi = strings.Fields(s); len(o.nvidiaSmi) == 0 {
 			return errors.New("empty command")
 		}
@@ -119,12 +122,13 @@ func parse(fs *flag.FlagSet, o *options, args []string) (int, bool) {
 }
 
 func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	o := options{nvidiaSmi: []string{"nvidia-smi"}, sampleEvery: 5 * time.Second}
+	o := options{nvidiaSmi: []string{nvidiaSmi}, sampleEvery: 5 * time.Second}
 	var htmlPath, jsonPath string
 	fs := flag.NewFlagSet("mekanik check", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	commonFlags(fs, &o)
-	fs.DurationVar(&o.burnIn, "burn-in", time.Hour, "how long to load every GPU; 0 skips it, and the result is then INCOMPLETE")
+	fs.DurationVar(&o.burnIn, "burn-in", time.Hour,
+		"how long to load every GPU; 0 skips it, and the result is then INCOMPLETE")
 	fs.StringVar(&o.gputest, "gputest", defaultGPUTest(), "the gputest program that loads the GPUs")
 	fs.StringVar(&htmlPath, "report", "", "write the report as a web page to this file")
 	fs.StringVar(&jsonPath, "json", "", "write the report as JSON to this file")
@@ -172,7 +176,7 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 }
 
 func runWatch(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	o := options{nvidiaSmi: []string{"nvidia-smi"}}
+	o := options{nvidiaSmi: []string{nvidiaSmi}}
 	var every time.Duration
 	var once bool
 	fs := flag.NewFlagSet("mekanik watch", flag.ContinueOnError)

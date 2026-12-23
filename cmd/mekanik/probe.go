@@ -63,7 +63,7 @@ type outcome struct {
 
 func newProbe(o options) *probe {
 	p := &probe{opts: o, uuidByPCI: map[string]string{}, hung: map[string]chan outcome{},
-		smi: &checks.NvidiaSmi{CheckName: "nvidia-smi", Command: o.nvidiaSmi,
+		smi: &checks.NvidiaSmi{CheckName: nvidiaSmi, Command: o.nvidiaSmi,
 			ExpectedCount: o.expectGPUs, MaxTemperatureC: o.maxTempC},
 		xid: checks.NewXid("kernel log", o.kernelLog, 0, nil, nil, nil, ""),
 	}

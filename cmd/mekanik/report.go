@@ -176,11 +176,12 @@ func (r *Report) judge() {
 			r.NotChecked = append(r.NotChecked, c.Name+": "+c.Message)
 		} else if _, absent, ok := strings.Cut(c.Message, "not reported by the GPUs: "); ok {
 			r.NotChecked = append(r.NotChecked, "these GPUs do not report: "+absent)
-		} else if strings.HasPrefix(c.Message, "not checked: ") {
-			r.NotChecked = append(r.NotChecked, c.Name+": "+strings.TrimPrefix(c.Message, "not checked: "))
+		} else if reason, ok := strings.CutPrefix(c.Message, "not checked: "); ok {
+			r.NotChecked = append(r.NotChecked, c.Name+": "+reason)
 		}
 	}
-	complete := r.InventoryOK && len(r.GPUs) > 0 && !slices.ContainsFunc(r.Checks, func(c CheckOutcome) bool { return !c.OK })
+	complete := r.InventoryOK && len(r.GPUs) > 0 &&
+		!slices.ContainsFunc(r.Checks, func(c CheckOutcome) bool { return !c.OK })
 	for i := range r.GPUs {
 		g := &r.GPUs[i]
 		burned := g.BurnIn != nil && g.BurnIn.Verdict == gputest.VerdictPass
@@ -212,11 +213,12 @@ func (r *Report) judge() {
 }
 
 func (r *Report) summary() string {
-	s := fmt.Sprintf("%s, %d GPU(s)", r.Verdict, len(r.GPUs))
+	parts := make([]string, 0, 1+len(r.Findings))
+	parts = append(parts, fmt.Sprintf("%s, %d GPU(s)", r.Verdict, len(r.GPUs)))
 	for _, f := range r.Findings {
-		s += "; " + f.Condition + " " + f.GPU
+		parts = append(parts, f.Condition+" "+f.GPU)
 	}
-	return s
+	return strings.Join(parts, "; ")
 }
 
 // FindingsFor returns what is wrong with one GPU, or with "" the findings
@@ -252,8 +254,9 @@ func (r *Report) Text() string {
 			line("    %s", item)
 		}
 	}
-	var server []string
-	for _, f := range r.FindingsFor("") {
+	blameless := r.FindingsFor("")
+	server := make([]string, 0, len(blameless))
+	for _, f := range blameless {
 		server = append(server, f.Condition+": "+f.Message)
 	}
 	section("Server", server)

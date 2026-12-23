@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "d7360555-cb92-4e34-9bca-1eb0a403d021",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/deepakdubey/k8s-controller/.archify/architecture-mekanik-operator-20261220-134301/candidate.json",
+  "output": "/Users/deepakdubey/k8s-controller/.archify/architecture-mekanik-operator-20261220-134301/mekanik-architecture.html",
+  "specification": {
+    "sha256": "a9b4ba2d6fbacfd17a451769d9d7521c195c229e6a1a7a74a8b6a6cfcc54f4bd",
+    "bytes": 8840
+  },
+  "artifact": {
+    "sha256": "00975b6d2f279f35d661a9e0476bbbb79171f3261e1008c9e4b7e78539085241",
+    "bytes": 862444
+  }
+}

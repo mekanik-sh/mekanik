@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/deepakdubey/k8s-controller/.archify/architecture-mekanik-operator-20261220-134301/candidate.json",
+    "sha256": "a9b4ba2d6fbacfd17a451769d9d7521c195c229e6a1a7a74a8b6a6cfcc54f4bd",
+    "bytes": 8840
+  },
+  "artifact": {
+    "path": "/Users/deepakdubey/k8s-controller/.archify/architecture-mekanik-operator-20261220-134301/mekanik-architecture.html",
+    "sha256": "00975b6d2f279f35d661a9e0476bbbb79171f3261e1008c9e4b7e78539085241",
+    "bytes": 862444
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/deepakdubey/k8s-controller/.archify/architecture-mekanik-operator-20261220-134301/mekanik-architecture.finalize.json",
+    "summaryReceipt": "/Users/deepakdubey/k8s-controller/.archify/architecture-mekanik-operator-20261220-134301/mekanik-architecture.finalize-summary.json",
+    "browserCheckReceipt": "/Users/deepakdubey/k8s-controller/.archify/architecture-mekanik-operator-20261220-134301/mekanik-architecture.browser-check.json"
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.4.0",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.4.0",
+    "severity": "normal",
+    "summary": "Ships offline Direct Edit, four hand-drawn presets, Direction 1 icons, .pptx/.excalidraw export, Big-3 layout upgrades, and Kotlin/TS fixes.",
+    "checkedAt": "2026-12-20T12:46:43.070Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.2.0 → 3.4.0. A previous check at 2026-12-20T12:46:43.070Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.4.0. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 4872,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "routesOverSuggestedBends": 3
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [],
+      "detours": [
+        {
+          "relationship": {
+            "id": "agent-to-host",
+            "from": "node-agent",
+            "to": "gpu-node",
+            "label": "reset / reboot",
+            "collectionIndex": 1,
+            "artifactIndex": 2
+          },
+          "bends": 3,
+          "stretch": 1.336
+        },
+        {
+          "relationship": {
+            "id": "agent-to-api",
+            "from": "node-agent",
+            "to": "kubernetes-api",
+            "label": "health reports",
+            "collectionIndex": 3,
+            "artifactIndex": 4
+          },
+          "bends": 3,
+          "stretch": 1.308
+        },
+        {
+          "relationship": {
+            "id": "api-to-agent",
+            "from": "kubernetes-api",
+            "to": "node-agent",
+            "label": "action requests",
+            "collectionIndex": 4,
+            "artifactIndex": 5
+          },
+          "bends": 3,
+          "stretch": 1.271
+        }
+      ],
+      "truncated": false
+    },
+    "hints": [
+      "node-agent → gpu-node needs 3 bends: move node node-agent or gpu-node so they share a row or column with matching centers, or sit diagonally with a clear corner.",
+      "node-agent → kubernetes-api needs 3 bends: move node node-agent or kubernetes-api so they share a row or column with matching centers, or sit diagonally with a clear corner.",
+      "kubernetes-api → node-agent needs 3 bends: move node kubernetes-api or node-agent so they share a row or column with matching centers, or sit diagonally with a clear corner."
+    ],
+    "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
+  }
+}

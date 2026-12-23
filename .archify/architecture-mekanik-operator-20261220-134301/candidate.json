@@ -1,0 +1,213 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Mekanik · GPU node health and remediation",
+    "output": ".archify/architecture-mekanik-operator-20261220-134301/mekanik-architecture.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mekanik-sh/mekanik.git",
+      "revision": "7026a921cc0462e721dd4a06f17bbdbcb4b4d91c"
+    }
+  },
+  "components": [
+    {
+      "id": "gpu-node",
+      "type": "external",
+      "label": "GPU hardware & host",
+      "sublabel": "nvidia-smi · /dev/kmsg · libcuda",
+      "icon": "cloud",
+      "pos": [40, 210],
+      "size": [190, 78],
+      "sources": [
+        {"path": "config/agent/configmap.yaml", "line": 15, "end_line": 54},
+        {"path": "internal/agent/reporter.go", "line": 193, "end_line": 239}
+      ]
+    },
+    {
+      "id": "node-agent",
+      "type": "backend",
+      "label": "Node agent",
+      "sublabel": "DaemonSet · fail-closed checks",
+      "tag": "one per GPU node",
+      "pos": [260, 210],
+      "size": [190, 78],
+      "sources": [
+        {"path": "cmd/agent/main.go", "line": 66, "end_line": 112},
+        {"path": "internal/agent/runner.go", "line": 36, "end_line": 56},
+        {"path": "internal/agent/reporter.go", "line": 193, "end_line": 273}
+      ]
+    },
+    {
+      "id": "gpu-test",
+      "type": "backend",
+      "label": "Known-answer GPU test",
+      "sublabel": "verify GPU results on the CPU",
+      "tag": "opt-in",
+      "pos": [260, 40],
+      "size": [190, 78],
+      "sources": [
+        {"path": "config/agent/configmap.yaml", "line": 48, "end_line": 59},
+        {"path": "internal/agent/checks/gputest.go", "line": 23, "end_line": 67}
+      ]
+    },
+    {
+      "id": "kubernetes-api",
+      "type": "database",
+      "label": "Kubernetes API + etcd",
+      "sublabel": "Node conditions, annotations & CRDs",
+      "pos": [500, 210],
+      "size": [180, 78],
+      "sources": [
+        {"path": "internal/agent/reporter.go", "line": 65, "end_line": 140},
+        {"path": "internal/controller/node_controller.go", "line": 146, "end_line": 176},
+        {"path": "api/v1alpha1/remediationpolicy_types.go", "line": 129, "end_line": 202}
+      ]
+    },
+    {
+      "id": "cluster-operator",
+      "type": "external",
+      "label": "Cluster operator / GitOps",
+      "sublabel": "policy, dry run & status",
+      "icon": "person",
+      "pos": [500, 40],
+      "size": [180, 78],
+      "sources": [
+        {"path": "README.md", "line": 59, "end_line": 75},
+        {"path": "README.md", "line": 108, "end_line": 146},
+        {"path": "internal/controller/policy_controller.go", "line": 32, "end_line": 66}
+      ]
+    },
+    {
+      "id": "node-controller",
+      "type": "backend",
+      "label": "Node controller",
+      "sublabel": "Hold → tolerate → cap · startup gate",
+      "pos": [500, 450],
+      "size": [180, 78],
+      "sources": [
+        {"path": "internal/controller/node_controller.go", "line": 65, "end_line": 176},
+        {"path": "internal/controller/node_controller.go", "line": 206, "end_line": 273},
+        {"path": "internal/controller/node_controller.go", "line": 276, "end_line": 312}
+      ]
+    },
+    {
+      "id": "remediation-controller",
+      "type": "backend",
+      "label": "Remediation controller",
+      "sublabel": "KillPods → ResetGPU → Reboot → Replace",
+      "pos": [740, 450],
+      "size": [190, 78],
+      "sources": [
+        {"path": "internal/controller/noderemediation_controller.go", "line": 53, "end_line": 94},
+        {"path": "internal/controller/noderemediation_controller.go", "line": 97, "end_line": 207},
+        {"path": "api/v1alpha1/remediationpolicy_types.go", "line": 26, "end_line": 39}
+      ]
+    },
+    {
+      "id": "gpu-workloads",
+      "type": "cloud",
+      "label": "GPU workloads",
+      "sublabel": "pods using accelerator devices",
+      "pos": [740, 210],
+      "size": [190, 78],
+      "sources": [
+        {"path": "internal/controller/noderemediation_controller.go", "line": 247, "end_line": 262},
+        {"path": "internal/agent/reporter.go", "line": 171, "end_line": 190}
+      ]
+    },
+    {
+      "id": "quarantined-devices",
+      "type": "database",
+      "label": "QuarantinedDevice",
+      "sublabel": "hardware UUID & failure history",
+      "pos": [740, 680],
+      "size": [190, 78],
+      "sources": [
+        {"path": "internal/controller/noderemediation_controller.go", "line": 213, "end_line": 233},
+        {"path": "api/v1alpha1/quarantineddevice_types.go", "line": 23, "end_line": 47},
+        {"path": "internal/controller/node_controller.go", "line": 251, "end_line": 273}
+      ]
+    },
+    {
+      "id": "replace-or-isolate",
+      "type": "external",
+      "label": "Replace or isolate",
+      "sublabel": "provisioner or manual repair",
+      "pos": [990, 450],
+      "size": [190, 78],
+      "sources": [
+        {"path": "internal/controller/noderemediation_controller.go", "line": 223, "end_line": 244},
+        {"path": "internal/remediation/replacer.go", "line": 15, "end_line": 31},
+        {"path": "internal/remediation/replacer.go", "line": 66, "end_line": 90}
+      ]
+    },
+    {
+      "id": "observability",
+      "type": "external",
+      "label": "Events · metrics · webhook",
+      "sublabel": "Kubernetes Events, Prometheus, Slack",
+      "pos": [260, 450],
+      "size": [190, 78],
+      "sources": [
+        {"path": "cmd/main.go", "line": 187, "end_line": 207},
+        {"path": "internal/controller/notify.go", "line": 23, "end_line": 41},
+        {"path": "internal/controller/notify.go", "line": 44, "end_line": 97}
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Each GPU worker node · privileges required for host actions",
+      "wraps": ["gpu-node", "node-agent"]
+    },
+    {
+      "kind": "region",
+      "label": "Mekanik manager Deployment",
+      "wraps": ["node-controller", "remediation-controller"]
+    }
+  ],
+  "connections": [
+    {"id": "host-to-agent", "from": "gpu-node", "to": "node-agent", "variant": "emphasis"},
+    {"id": "agent-to-host", "from": "node-agent", "to": "gpu-node", "label": "reset / reboot", "variant": "security"},
+    {"id": "test-to-agent", "from": "gpu-test", "to": "node-agent", "label": "periodic check", "variant": "dashed"},
+    {"id": "agent-to-api", "from": "node-agent", "to": "kubernetes-api", "label": "health reports", "variant": "emphasis"},
+    {"id": "api-to-agent", "from": "kubernetes-api", "to": "node-agent", "label": "action requests", "variant": "dashed"},
+    {"id": "operator-to-api", "from": "cluster-operator", "to": "kubernetes-api", "label": "policy / inspect", "variant": "security"},
+    {"id": "api-to-node-controller", "from": "kubernetes-api", "to": "node-controller", "label": "watch nodes + policy", "variant": "emphasis"},
+    {"id": "node-controller-to-api", "from": "node-controller", "to": "kubernetes-api", "label": "taints + incidents", "variant": "security"},
+    {"id": "node-to-remediation", "from": "node-controller", "to": "remediation-controller", "label": "start", "variant": "emphasis"},
+    {"id": "remediation-to-pods", "from": "remediation-controller", "to": "gpu-workloads", "label": "KillPods · scoped by UUID", "variant": "security"},
+    {"id": "remediation-to-device", "from": "remediation-controller", "to": "quarantined-devices", "label": "record blamed GPU", "variant": "default"},
+    {"id": "remediation-to-replace", "from": "remediation-controller", "to": "replace-or-isolate", "label": "drain", "variant": "security"},
+    {"id": "node-controller-to-observability", "from": "node-controller", "to": "observability", "label": "notify", "variant": "dashed"}
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Observe before acting",
+      "items": [
+        "The agent reports unhealthy conditions and faulty GPU UUIDs. Missing, timed-out or failed checks also count as unhealthy.",
+        "The standalone burn-in command stresses every GPU and checks computations; it does not require Kubernetes."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Safety gates and recovery",
+      "items": [
+        "A problem taint holds off new pod scheduling. The toleration and maxUnavailable cap must release before remediation begins.",
+        "Each rung waits for recovery and stops on success. Reset and reboot run on the host through the agent, not through IPMI or Redfish."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Scope of this view",
+      "items": [
+        "System-level control flow, not every watch or status update. Kubernetes remains the communication and state layer.",
+        "Replace strategies: manual isolation, delete the Node, Karpenter NodeClaim or Cluster API Machine. Code version: v0.6.0."
+      ]
+    }
+  ]
+}

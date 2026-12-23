@@ -44,6 +44,7 @@ type Report struct {
 	Warnings   []string       `json:"warnings,omitempty"`
 	NotChecked []string       `json:"notChecked,omitempty"`
 	Checks     []CheckOutcome `json:"checks"`
+	Links      []Link         `json:"links,omitempty"` // only in a snapshot
 }
 
 // GPU is one card: who it is, what its sensors said, how it did in the burn-in.
@@ -60,6 +61,7 @@ type GPU struct {
 	ECCErrors    *int             `json:"eccErrors,omitempty"`
 	LinkWidth    *int             `json:"linkWidth,omitempty"`
 	LinkWidthMax *int             `json:"linkWidthMax,omitempty"`
+	Load         *Load            `json:"load,omitempty"` // only in a snapshot
 	Verdict      string           `json:"verdict"`
 	BurnIn       *gputest.BurnGPU `json:"burnIn,omitempty"`
 }

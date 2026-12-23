@@ -76,6 +76,8 @@ func fake(args []string) int {
 			"name":   "NVIDIA L40S", "pci.bus_id": fmt.Sprintf("00000000:0%d:00.0", i+1), "memory.total": "46068",
 			"vbios_version": "95.02", "driver_version": "570.1", "temperature.gpu": "50",
 			"ecc.errors.uncorrected.volatile.total": "0", "retired_pages.pending": "[N/A]",
+			"utilization.gpu": "87", "memory.used": "40000", "power.draw": "301.25", "enforced.power.limit": "350.00",
+			"clocks.current.sm": "2100", "clocks.max.sm": "[N/A]",
 			"pcie.link.width.current": fmt.Sprint(width), "pcie.link.width.max": "16"}
 		out := []string{}
 		for f := range strings.SplitSeq(query, ",") {
@@ -207,6 +209,47 @@ func TestSlowGPUIsAWarning(t *testing.T) {
 	code, r, _ := check(t, "slow2")
 	if code != exitPass || len(r.Warnings) != 2 {
 		t.Fatalf("exit %d, warnings %q", code, r.Warnings)
+	}
+}
+
+func TestSnapshotHasLoadAndLinks(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("MEKANIK_FAKE", dir)
+	t.Setenv("MEKANIK_FAULTS", "")
+	defer func(s string) { sysfsRoot = s }(sysfsRoot)
+	sysfsRoot = dir
+	for path, content := range map[string]string{
+		"net/eth0/device/x": "", "net/eth0/operstate": "up", "net/eth0/speed": "25000", "net/eth0/carrier_down_count": "2",
+		"net/eth0/statistics/rx_errors": "1", "net/eth0/statistics/tx_errors": "3",
+		"net/eth0/statistics/rx_bytes": "10", "net/eth0/statistics/tx_bytes": "20",
+		"net/eth1/device/x": "", "net/eth1/operstate": "down", "net/eth1/speed": "-1",
+		"net/docker0/operstate":                             "up",
+		"infiniband/mlx5_0/ports/1/state":                   "4: ACTIVE",
+		"infiniband/mlx5_0/ports/1/rate":                    "400 Gb/sec (4X NDR)",
+		"infiniband/mlx5_0/ports/1/counters/link_downed":    "7",
+		"infiniband/mlx5_0/ports/1/counters/port_rcv_data":  "100",
+		"infiniband/mlx5_0/ports/1/counters/port_xmit_data": "18446744073709551615",
+	} {
+		file := filepath.Join(dir, "class", path)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	o := options{server: "a", nvidiaSmi: []string{os.Args[0]}, kernelLog: "/does/not/exist"}
+	r := newProbe(o).snapshot(t.Context())
+	if len(r.GPUs) != 4 || r.GPUs[3].Load == nil {
+		t.Fatalf("GPUs %+v", r.GPUs)
+	}
+	got, _ := json.Marshal(map[string]any{"load": r.GPUs[3].Load, "links": r.Links})
+	want := `{"links":[{"name":"eth0","kind":"ethernet","up":true,"mbps":25000,"downs":2,"errors":4,"bytes":30},` +
+		`{"name":"eth1","kind":"ethernet","up":false},` +
+		`{"name":"mlx5_0/1","kind":"rdma","up":true,"mbps":400000,"downs":7,"bytes":400}],` +
+		`"load":{"gpuPct":87,"memUsedMiB":40000,"powerW":301.25,"powerLimitW":350,"clockMHz":2100}}`
+	if string(got) != want {
+		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
 

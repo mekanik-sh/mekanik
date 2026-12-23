@@ -30,6 +30,9 @@ const (
 // logged in its last moment is still read.
 var logSettle = 2500 * time.Millisecond
 
+// sysfsRoot is where the kernel describes its devices.
+var sysfsRoot = "/sys"
+
 type options struct {
 	server       string
 	expectGPUs   int
@@ -230,6 +233,10 @@ func (p *probe) snapshot(ctx context.Context) *Report {
 		p.settle(ctx)
 	}
 	findings, gpus, outcomes := p.look(ctx)
+	if gpus != nil {
+		p.addLoad(ctx, gpus)
+	}
+	r.Links = readLinks(sysfsRoot)
 	r.Finished = time.Now().UTC()
 	r.Checks, r.GPUs, r.InventoryOK = outcomes, gpus, gpus != nil
 	r.Findings = findings

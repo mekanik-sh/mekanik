@@ -185,13 +185,14 @@ func burnGPU(index int, opts burnOptions, deadline time.Time, temps *temperature
 		if rc != 0 {
 			return fail(fmt.Sprintf("pass %d: running the kernel", res.Passes), rc)
 		}
+		// Read now: the GPU cools while its results are checked.
+		if c, ok := temps.of(uuid); ok && res.TempPeakC != nil && c > *res.TempPeakC {
+			res.TempPeakC = &c
+		}
 		busy += tookA + tookB
 		times = append(times, (tookA+tookB)/2)
 		if rc := w.check(seed, stride, opts.injectFault && res.Passes == 1); rc != 0 {
 			return fail(fmt.Sprintf("pass %d: reading the result back", res.Passes), rc)
-		}
-		if c, ok := temps.of(uuid); ok && res.TempPeakC != nil && c > *res.TempPeakC {
-			res.TempPeakC = &c
 		}
 	}
 	res.EarlyMs, res.LateMs = earlyAndLate(times)

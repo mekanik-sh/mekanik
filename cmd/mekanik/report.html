@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPU test report: {{.Server}}</title>
+<style>
+:root { --ink: #1b1f23; --soft: #5b636b; --line: #d9dde1; --pass: #17663a; --fail: #b3261e; --incomplete: #8a5300; }
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 860px; padding: 40px 24px 64px; color: var(--ink); background: #fff;
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+h1 { font-size: 26px; line-height: 1.2; margin: 0 0 4px; overflow-wrap: anywhere; }
+h2 { font-size: 17px; margin: 36px 0 8px; }
+p { margin: 0 0 8px; }
+.soft { color: var(--soft); }
+.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px;
+  border-bottom: 2px solid var(--ink); padding-bottom: 20px; }
+.verdict { font-weight: 700; }
+.head .verdict { font-size: 26px; line-height: 1.2; }
+.pass { color: var(--pass); } .fail { color: var(--fail); } .incomplete { color: var(--incomplete); }
+.gpu { border-bottom: 1px solid var(--line); padding: 16px 0; break-inside: avoid; }
+.gpu header { display: flex; justify-content: space-between; gap: 16px; font-weight: 600; }
+.id { font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 20px; margin: 12px 0 0; }
+dt { color: var(--soft); font-size: 13px; } dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.finding { margin: 12px 0 0; padding: 0; color: var(--fail); overflow-wrap: anywhere; }
+ul { margin: 0; padding-left: 20px; } li { overflow-wrap: anywhere; }
+@media print { body { padding: 0; max-width: none; } }
+</style>
+</head>
+<body>
+<div class="head">
+  <div>
+    <h1>{{.Server}}</h1>
+    <p class="soft">GPU test report, {{time .Finished}}</p>
+  </div>
+  <div class="verdict {{lower .Verdict}}">{{.Verdict}}</div>
+</div>
+<dl>
+  <div><dt>GPUs found</dt><dd>{{len .GPUs}}{{if .ExpectGPUs}} of {{.ExpectGPUs}} expected{{end}}</dd></div>
+  <div><dt>Burn-in</dt><dd>{{or .BurnIn "not run"}}</dd></div>
+  <div><dt>Started</dt><dd>{{time .Started}}</dd></div>
+  <div><dt>Tested with</dt><dd>{{.Tool}}</dd></div>
+</dl>
+{{with .FindingsFor ""}}<h2>Problems with the server</h2>
+{{range .}}<p class="finding"><strong>{{.Condition}}</strong> {{.Message}}</p>{{end}}{{end}}
+<h2>GPUs</h2>
+{{range $g := .GPUs}}<section class="gpu">
+  <header><span>GPU {{.Index}}, {{.Model}}</span><span class="verdict {{lower .Verdict}}">{{.Verdict}}</span></header>
+  <div class="id soft">{{.UUID}}</div>
+  {{range $.FindingsFor .UUID}}<p class="finding"><strong>{{.Condition}}</strong> {{.Message}}<br>
+  <span class="soft">First seen {{time .FirstSeen}}</span></p>{{end}}
+  <dl>
+    <div><dt>Serial number</dt><dd>{{or .Serial "not reported"}}</dd></div>
+    <div><dt>Temperature</dt><dd>{{temp .}}</dd></div>
+    <div><dt>Uncorrected memory errors</dt><dd>{{orNone .ECCErrors}}</dd></div>
+    <div><dt>PCIe lanes</dt><dd>{{orNone .LinkWidth}} of {{orNone .LinkWidthMax}}</dd></div>
+    {{with .BurnIn}}<div><dt>Memory tested</dt><dd>{{.MemoryMiB}} of {{$g.MemoryMiB}} MiB</dd></div>
+    <div><dt>Wrong values</dt><dd>{{.Wrong}} of {{.Compared}}</dd></div>{{end}}
+    <div><dt>Driver, VBIOS</dt><dd>{{or .Driver "not reported"}}, {{or .VBIOS "not reported"}}</dd></div>
+  </dl>
+</section>{{else}}<p>No GPU could be read.</p>{{end}}
+{{with .Warnings}}<h2>Warnings</h2><ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{with .NotChecked}}<h2>Not checked</h2><ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+<h2>What this result means</h2>
+<p>PASS means every GPU was tested and no fault was seen during this test. It does not predict later failures.
+INCOMPLETE means no fault was seen, but part of the test could not run.</p>
+</body>
+</html>

@@ -119,6 +119,7 @@ build: manifests generate fmt vet ## Build the manager, agent and GPU test binar
 	go build -o bin/manager cmd/main.go
 	go build -o bin/agent ./cmd/agent
 	go build -o bin/gputest ./cmd/gputest
+	go build -o bin/mekanik ./cmd/mekanik
 
 .PHONY: run
 run: manifests generate fmt vet ## Run a controller from your host.

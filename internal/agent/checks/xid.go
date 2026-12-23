@@ -220,6 +220,9 @@ func (x *Xid) load() {
 		saved = xidState{} // a reboot resets every device
 	}
 	saved.BootID = boot
+	if x.state.ClearedAll.After(saved.ClearedAll) { // set before the first Run
+		saved.ClearedAll = x.state.ClearedAll
+	}
 	for pci, ev := range x.state.Active { // anything observed before the first Run
 		if saved.Active == nil {
 			saved.Active = map[string]XidEvent{}

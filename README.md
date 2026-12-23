@@ -392,6 +392,24 @@ values. "Speed" rising through the run means the GPU slowed as it warmed up.
 The output above is a 20-second run on a single healthy card; no burn-in has
 yet been run for hours, on a multi-GPU server, or on a card that fails.
 
+### Testing a server without Kubernetes
+
+`mekanik check` runs the hardware checks and the burn-in together on any Linux
+server with the NVIDIA driver, and writes one PASS, FAIL or INCOMPLETE report.
+It never resets a GPU or stops a job, but it puts every GPU under heavy load, so
+do not run it next to other work.
+
+```sh
+CGO_ENABLED=0 go build -o . ./cmd/mekanik ./cmd/gputest
+sudo ./mekanik check --expect-gpus 8 --burn-in 1h --report report.html
+```
+
+A check that could not run makes the result INCOMPLETE, never PASS, and so
+does a burn-in that covered less than half of a GPU's memory. So far it has run
+on one real GPU (RTX 4000 SFF Ada): a 10-minute burn-in over 15 GiB passed with
+no false alarm. The GPU computes for about half of a burn-in and waits while the
+results are checked. Several GPUs and a really faulty GPU are still to be tried.
+
 ### What a healthy condition was based on
 
 A GPU that cannot report a signal is not the same as a GPU that is fine. The
